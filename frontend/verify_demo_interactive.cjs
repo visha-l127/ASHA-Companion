@@ -278,13 +278,19 @@ async function runInteractiveVerification() {
     await page.waitForLoadState('networkidle');
 
     // Confirm that the patient created in step C (Geeta Sharma) is definitely absent
+    await page.locator('tbody tr').first().waitFor({ state: 'visible', timeout: 5000 });
+    const sunitaLocator = page.locator('text="Sunita Devi"').first();
+    const aaravLocator = page.locator('text="Aarav Kumar"').first();
+    await sunitaLocator.waitFor({ state: 'visible', timeout: 5000 });
+    await aaravLocator.waitFor({ state: 'visible', timeout: 5000 });
+
     const geetaCount = await page.locator(`text="${newPatientName}"`).count();
     if (geetaCount !== 0) throw new Error(`Patient "${newPatientName}" is still present after reload!`);
     console.log(`  [PASS] Patient "${newPatientName}" created during session is completely reset`);
 
     // Confirm seeded patients are present
-    const sunitaExists = await page.locator('text="Sunita Devi"').first().isVisible();
-    const aaravExists = await page.locator('text="Aarav Kumar"').first().isVisible();
+    const sunitaExists = await sunitaLocator.isVisible();
+    const aaravExists = await aaravLocator.isVisible();
     if (!sunitaExists || !aaravExists) throw new Error('Original seed patients not found after reload!');
     console.log('  [PASS] Original seed patients (Sunita Devi, Aarav Kumar) are preserved in reset state');
 

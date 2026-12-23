@@ -8,8 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit",
-    "test:mock": "tsx src/mocks/mockApiClient.test.ts",
+    "lint": "node -e \"const fs=require('fs'),p=require('path'),e=require('esbuild');const w=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(x=>['node_modules','dist','.git'].includes(x.name)?[]:x.isDirectory()?w(p.join(d,x.name)):x.name.endsWith('.js')||x.name.endsWith('.jsx')?[p.join(d,x.name)]:[]);const f=w('.');let n=0;for(const x of f){try{e.transformSync(fs.readFileSync(x,'utf8'),{loader:x.endsWith('.jsx')?'jsx':'js',sourcefile:x,format:'esm',target:'esnext'})}catch(r){n++;console.error(x,r.message)}}console.log('Checked '+f.length+' files, '+n+' errors');process.exit(n?1:0)\"",
+    "test:mock": "node src/mocks/mockApiClient.test.js",
     "test:e2e:demo": "node verify_demo_interactive.cjs",
     "build:demo": "cross-env VITE_DEMO_MODE=true vite build",
     "deploy": "npm run build:demo && gh-pages -d dist"
@@ -42,8 +42,6 @@
     "gh-pages": "^6.3.0",
     "playwright": "^1.63.0",
     "tailwindcss": "^4.1.14",
-    "tsx": "^4.21.0",
-    "typescript": "~5.8.2",
     "vite": "^6.2.3"
   }
 }
