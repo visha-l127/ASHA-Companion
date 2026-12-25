@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import { addAuditLog } from '../Admin/localStorageHelper';
-import { hashPassword, generateTempPassword } from '../../utils/security';
+import { demoAuditLog } from '../../utils/demoBridge';
+import { generateTempPassword } from '../../utils/passwordGen';
 import { adminApi } from '../../utils/apiClient';
 import { Card, CardContent, Badge, Button } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
@@ -168,7 +168,7 @@ export default function PharmacistManagement() {
             status
           });
         }
-        addAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `Updated Pharmacist profile: ${name}`, 'info');
+        await demoAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `Updated Pharmacist profile: ${name}`, 'info');
         setSuccessMsg(`✓ Pharmacist ${name} updated successfully!`);
       } else {
         const generatedPass = generateTempPassword();
@@ -181,7 +181,7 @@ export default function PharmacistManagement() {
           phone: contactNumber
         });
 
-        addAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `Provisioned Pharmacist account: ${name}`, 'success');
+        await demoAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `Provisioned Pharmacist account: ${name}`, 'success');
         setTempCredsModal({
           userName: name,
           username: username,
@@ -219,7 +219,7 @@ export default function PharmacistManagement() {
           status: newStatus
         });
       }
-      addAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `${newStatus === 'inactive' ? 'Disabled' : 'Re-enabled'} Pharmacist account: ${userToDisable.name}`, 'warning');
+      await demoAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `${newStatus === 'inactive' ? 'Disabled' : 'Re-enabled'} Pharmacist account: ${userToDisable.name}`, 'warning');
       setSuccessMsg(`✓ Pharmacist account ${newStatus === 'inactive' ? 'disabled' : 'activated'} successfully.`);
     } catch (err) {
       console.error('Failed to toggle pharmacist status:', err);
@@ -235,7 +235,7 @@ export default function PharmacistManagement() {
 
     try {
       await adminApi.deleteUser(Number(userToDelete.id));
-      addAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `Deleted Pharmacist account: ${userToDelete.name}`, 'warning');
+      await demoAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `Deleted Pharmacist account: ${userToDelete.name}`, 'warning');
       setSuccessMsg('✓ Pharmacist account removed.');
     } catch (err) {
       console.warn('Backend user delete error:', err);
@@ -259,7 +259,7 @@ export default function PharmacistManagement() {
         phcId: userToResetPass.facilityId || currentUser?.phcId || supervisorPHCId || 'PHC_N1_1786513619',
         phone: userToResetPass.contactNumber
       });
-      addAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `Reset password credentials for Pharmacist: ${userToResetPass.name}`, 'info');
+      await demoAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `Reset password credentials for Pharmacist: ${userToResetPass.name}`, 'info');
 
       setTempCredsModal({
         userName: userToResetPass.name,

@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
-import { addAuditLog, getAdminUsers, saveAdminUsers } from '../Admin/localStorageHelper';
-import { hashPassword, generateTempPassword } from '../../utils/security';
+import { demoAuditLog, hashDemoPassword, loadDemoHelper } from '../../utils/demoBridge';
+import { generateTempPassword } from '../../utils/passwordGen';
 import { adminApi, ehrRecordApi } from '../../utils/apiClient';
 import { Card, CardContent, Badge, Button } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
@@ -180,7 +180,7 @@ export default function AshaManagement() {
             status
           });
         }
-        addAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `Updated ASHA Worker profile: ${name}`, 'info');
+        await demoAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `Updated ASHA Worker profile: ${name}`, 'info');
         setSuccessMsg(`✓ ASHA Worker ${name} updated successfully!`);
       } else {
         const generatedPass = generateTempPassword();
@@ -193,31 +193,37 @@ export default function AshaManagement() {
           phone: contactNumber
         });
 
-        // Save locally to support the mustChangePassword check on login
-        try {
-          const allLocalUsers = getAdminUsers();
-          const newLocalUser = {
-            id: `usr-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
-            name,
-            username,
-            email: username.toLowerCase() + "@companion.org",
-            role: 'asha',
-            facilityId: currentUser?.phcId || supervisorPHCId || 'PHC_N1_1786513619',
-            facilityName: supervisorPHC,
-            status: 'active',
-            contactNumber,
-            location: `${supervisorPHC} Sector`,
-            password: hashPassword(generatedPass),
-            mustChangePassword: true,
-            isActivated: false,
-          };
-          allLocalUsers.push(newLocalUser);
-          saveAdminUsers(allLocalUsers);
-        } catch (localErr) {
-          console.error('Failed to save ASHA user locally:', localErr);
+        // Demo Mode only: Save locally to support the mustChangePassword check on demo login
+        if (import.meta.env.VITE_DEMO_MODE === 'true') {
+          try {
+            const helper = await loadDemoHelper();
+            const hashedPass = await hashDemoPassword(generatedPass);
+            if (helper && hashedPass) {
+              const allLocalUsers = helper.getAdminUsers();
+              const newLocalUser = {
+                id: `usr-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+                name,
+                username,
+                email: username.toLowerCase() + "@companion.org",
+                role: 'asha',
+                facilityId: currentUser?.phcId || supervisorPHCId || 'PHC_N1_1786513619',
+                facilityName: supervisorPHC,
+                status: 'active',
+                contactNumber,
+                location: `${supervisorPHC} Sector`,
+                password: hashedPass,
+                mustChangePassword: true,
+                isActivated: false,
+              };
+              allLocalUsers.push(newLocalUser);
+              helper.saveAdminUsers(allLocalUsers);
+            }
+          } catch (localErr) {
+            console.error('Failed to save ASHA user locally:', localErr);
+          }
         }
 
-        addAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `Provisioned ASHA Worker: ${name}`, 'success');
+        await demoAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `Provisioned ASHA Worker: ${name}`, 'success');
         setTempCredsModal({
           userName: name,
           username: username,
@@ -256,7 +262,7 @@ export default function AshaManagement() {
           status: newStatus
         });
       }
-      addAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `${newStatus === 'inactive' ? 'Disabled' : 'Re-enabled'} ASHA Worker account: ${userToDisable.name}`, 'warning');
+      await demoAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `${newStatus === 'inactive' ? 'Disabled' : 'Re-enabled'} ASHA Worker account: ${userToDisable.name}`, 'warning');
       setSuccessMsg(`✓ ASHA Worker account ${newStatus === 'inactive' ? 'disabled' : 'activated'} successfully.`);
     } catch (err) {
       console.error('Failed to toggle ASHA worker status:', err);
@@ -272,7 +278,7 @@ export default function AshaManagement() {
 
     try {
       await adminApi.deleteUser(Number(userToDelete.id));
-      addAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `Deleted ASHA Worker: ${userToDelete.name}`, 'warning');
+      await demoAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `Deleted ASHA Worker: ${userToDelete.name}`, 'warning');
       setSuccessMsg('✓ ASHA Worker account removed.');
     } catch (err) {
       console.warn('Backend user delete error:', err);
@@ -297,38 +303,44 @@ export default function AshaManagement() {
         phone: userToResetPass.contactNumber
       });
 
-      // Update local user record
-      try {
-        const allLocalUsers = getAdminUsers();
-        const index = allLocalUsers.findIndex(u => u.username === userToResetPass.username || u.email === userToResetPass.email);
-        if (index !== -1) {
-          allLocalUsers[index].password = hashPassword(generatedPass);
-          allLocalUsers[index].mustChangePassword = true;
-          allLocalUsers[index].isActivated = false;
-          saveAdminUsers(allLocalUsers);
-        } else {
-          allLocalUsers.push({
-            id: userToResetPass.id || `usr-${Date.now()}`,
-            name: userToResetPass.name,
-            username: userToResetPass.username,
-            email: userToResetPass.email || (userToResetPass.username.toLowerCase() + "@companion.org"),
-            role: 'asha',
-            facilityId: userToResetPass.facilityId || currentUser?.phcId || supervisorPHCId || 'PHC_N1_1786513619',
-            facilityName: supervisorPHC,
-            status: 'active',
-            contactNumber: userToResetPass.contactNumber,
-            location: userToResetPass.location || `${supervisorPHC} Sector`,
-            password: hashPassword(generatedPass),
-            mustChangePassword: true,
-            isActivated: false,
-          });
-          saveAdminUsers(allLocalUsers);
+      // Demo Mode only: Update local user record
+      if (import.meta.env.VITE_DEMO_MODE === 'true') {
+        try {
+          const helper = await loadDemoHelper();
+          const hashedPass = await hashDemoPassword(generatedPass);
+          if (helper && hashedPass) {
+            const allLocalUsers = helper.getAdminUsers();
+            const index = allLocalUsers.findIndex(u => u.username === userToResetPass.username || u.email === userToResetPass.email);
+            if (index !== -1) {
+              allLocalUsers[index].password = hashedPass;
+              allLocalUsers[index].mustChangePassword = true;
+              allLocalUsers[index].isActivated = false;
+              helper.saveAdminUsers(allLocalUsers);
+            } else {
+              allLocalUsers.push({
+                id: userToResetPass.id || `usr-${Date.now()}`,
+                name: userToResetPass.name,
+                username: userToResetPass.username,
+                email: userToResetPass.email || (userToResetPass.username.toLowerCase() + "@companion.org"),
+                role: 'asha',
+                facilityId: userToResetPass.facilityId || currentUser?.phcId || supervisorPHCId || 'PHC_N1_1786513619',
+                facilityName: supervisorPHC,
+                status: 'active',
+                contactNumber: userToResetPass.contactNumber,
+                location: userToResetPass.location || `${supervisorPHC} Sector`,
+                password: hashedPass,
+                mustChangePassword: true,
+                isActivated: false,
+              });
+              helper.saveAdminUsers(allLocalUsers);
+            }
+          }
+        } catch (localErr) {
+          console.error('Failed to update local ASHA user reset status:', localErr);
         }
-      } catch (localErr) {
-        console.error('Failed to update local ASHA user reset status:', localErr);
       }
 
-      addAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `Reset password credentials for ASHA: ${userToResetPass.name}`, 'info');
+      await demoAuditLog(supervisorPHC, currentUser?.name || 'Supervisor', `Reset password credentials for ASHA: ${userToResetPass.name}`, 'info');
 
       setTempCredsModal({
         userName: userToResetPass.name,

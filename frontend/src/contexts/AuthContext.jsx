@@ -1,9 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { INITIAL_RECORDS } from '../data/mockData';
-import { getAdminUsers, saveAdminUsers, initializeLocalStorage } from '../pages/Admin/localStorageHelper';
-import { verifyPassword, hashPassword } from '../utils/security';
-import { generateToken, verifyToken } from '../utils/jwt';
 import { authApi } from '../utils/apiClient';
+import { loadDemoAuthDeps, loadDemoHelper } from '../utils/demoBridge';
 
 const mapBackendRole = (role) => {
   const lower = (role || '').toLowerCase();
@@ -24,82 +21,118 @@ export const AuthProvider = ({ children }) => {
   const [lastSyncTime, setLastSyncTime] = useState(null);
   const [isSyncing, setIsSyncing] = useState(false);
 
-  // Initialize Auth from JWT token & Records from localStorage on mount
+  // Initialize Auth from JWT token & Records on mount
   useEffect(() => {
-    setIsLoading(true);
-    try {
-      initializeLocalStorage();
-      const savedToken = sessionStorage.getItem('asha_ehr_token') || localStorage.getItem('asha_ehr_token');
-      const savedUserStr = sessionStorage.getItem('asha_ehr_user') || localStorage.getItem('asha_ehr_user');
+    let cancelled = false;
 
-      const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true';
+    async function initAuth() {
+      setIsLoading(true);
+      try {
+        const savedToken = sessionStorage.getItem('asha_ehr_token') || localStorage.getItem('asha_ehr_token');
+        const savedUserStr = sessionStorage.getItem('asha_ehr_user') || localStorage.getItem('asha_ehr_user');
 
-      if (savedToken && savedUserStr) {
-        try {
-          const parsedUser = JSON.parse(savedUserStr);
-          setUser(parsedUser);
-          setToken(savedToken);
-        } catch {
-          setUser(null);
-          setToken(null);
-        }
-      } else if (isDemoMode && savedToken) {
-        const { valid, payload } = verifyToken(savedToken);
-        if (valid && payload) {
-          const allUsers = getAdminUsers();
-          const validUser = allUsers.find(
-            (u) => u.id === payload.id || u.email.toLowerCase() === payload.email.toLowerCase() || u.username.toLowerCase() === payload.username?.toLowerCase()
-          );
+        if (import.meta.env.VITE_DEMO_MODE === 'true') {
+          const demo = await loadDemoAuthDeps();
+          if (cancelled || !demo) return;
+          demo.helper.initializeLocalStorage();
 
-          if (validUser && validUser.status === 'active') {
-            const activeUser = {
-              id: validUser.id,
-              name: validUser.name,
-              email: validUser.email,
-              role: validUser.role,
-              location: validUser.location || 'PHC Context',
-              facilityName: validUser.facilityName || 'Health Center',
-              facilityId: validUser.facilityId,
-              status: validUser.status,
-              avatarUrl: validUser.avatarUrl || undefined,
-              mustChangePassword: !!validUser.mustChangePassword,
-            };
-            setUser(activeUser);
-            setToken(savedToken);
+          if (savedToken && savedUserStr) {
+            try {
+              const parsedUser = JSON.parse(savedUserStr);
+              setUser(parsedUser);
+              setToken(savedToken);
+            } catch {
+              setUser(null);
+              setToken(null);
+            }
+          } else if (savedToken) {
+            const { valid, payload } = demo.jwt.verifyToken(savedToken);
+            if (valid && payload) {
+              const allUsers = demo.helper.getAdminUsers();
+              const validUser = allUsers.find(
+                (u) => u.id === payload.id || u.email.toLowerCase() === payload.email.toLowerCase() || u.username.toLowerCase() === payload.username?.toLowerCase()
+              );
+
+              if (validUser && validUser.status === 'active') {
+                const activeUser = {
+                  id: validUser.id,
+                  name: validUser.name,
+                  email: validUser.email,
+                  role: validUser.role,
+                  location: validUser.location || 'PHC Context',
+                  facilityName: validUser.facilityName || 'Health Center',
+                  facilityId: validUser.facilityId,
+                  status: validUser.status,
+                  avatarUrl: validUser.avatarUrl || undefined,
+                  mustChangePassword: !!validUser.mustChangePassword,
+                };
+                setUser(activeUser);
+                setToken(savedToken);
+              }
+            }
+          }
+
+          const savedRecords = localStorage.getItem('asha_ehr_records');
+          let initialList = demo.mockData.INITIAL_RECORDS;
+          if (savedRecords) {
+            try {
+              initialList = JSON.parse(savedRecords);
+            } catch {
+              initialList = demo.mockData.INITIAL_RECORDS;
+            }
+          }
+
+          const mergedRecords = syncLocalAshaToCentral(initialList);
+          setRecords(mergedRecords);
+          localStorage.setItem('asha_ehr_records', JSON.stringify(mergedRecords));
+        } else {
+          if (savedToken && savedUserStr) {
+            try {
+              const parsedUser = JSON.parse(savedUserStr);
+              setUser(parsedUser);
+              setToken(savedToken);
+            } catch {
+              setUser(null);
+              setToken(null);
+            }
+          } else if (savedToken && !savedUserStr) {
+            localStorage.removeItem('asha_ehr_token');
+            sessionStorage.removeItem('asha_ehr_token');
+          }
+
+          const savedRecords = localStorage.getItem('asha_ehr_records');
+          if (savedRecords) {
+            try {
+              const parsed = JSON.parse(savedRecords);
+              if (Array.isArray(parsed)) {
+                setRecords(parsed);
+              }
+            } catch {
+              setRecords([]);
+            }
           }
         }
-      } else if (!isDemoMode && savedToken && !savedUserStr) {
-        localStorage.removeItem('asha_ehr_token');
-        sessionStorage.removeItem('asha_ehr_token');
-      }
 
-      const savedRecords = localStorage.getItem('asha_ehr_records');
-      let initialList = INITIAL_RECORDS;
-      if (savedRecords) {
-        try {
-          initialList = JSON.parse(savedRecords);
-        } catch (e) {
-          initialList = INITIAL_RECORDS;
+        const savedNetwork = localStorage.getItem('asha_ehr_network');
+        if (savedNetwork) {
+          setLocalNetworkStatus(savedNetwork);
+        }
+
+        const savedSyncTime = localStorage.getItem('asha_ehr_sync_time');
+        if (savedSyncTime) {
+          setLastSyncTime(savedSyncTime);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
         }
       }
-
-      // Merge local ASHA module records into central EHR records so Supervisor sees them
-      const mergedRecords = syncLocalAshaToCentral(initialList);
-      setRecords(mergedRecords);
-      localStorage.setItem('asha_ehr_records', JSON.stringify(mergedRecords));
-
-      const savedNetwork = localStorage.getItem('asha_ehr_network');
-      if (savedNetwork) {
-        setLocalNetworkStatus(savedNetwork);
-      }
-
-      const savedSyncTime = localStorage.getItem('asha_ehr_sync_time');
-      if (savedSyncTime) {
-        setLastSyncTime(savedSyncTime);
-      }
-    } finally {
-      setIsLoading(false);
     }
+
+    initAuth();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Synchronize network status with browser network status automatically
@@ -166,13 +199,15 @@ export const AuthProvider = ({ children }) => {
         if (backendRes && backendRes.token) {
           const userRole = mapBackendRole(backendRes.user.role);
 
-          // Check if user is flagged for mustChangePassword in local user directory
-          const allLocalUsers = getAdminUsers();
-          const matchedLocal = allLocalUsers.find(
-            (u) => (u.username && u.username.toLowerCase() === backendRes.user.username.toLowerCase()) || u.email.toLowerCase() === backendRes.user.username.toLowerCase()
-          );
-
-          const mustChange = matchedLocal ? !!matchedLocal.mustChangePassword : false;
+          let mustChange = false;
+          if (import.meta.env.VITE_DEMO_MODE === 'true') {
+            const helper = await loadDemoHelper();
+            const allLocalUsers = helper ? helper.getAdminUsers() : [];
+            const matchedLocal = allLocalUsers.find(
+              (u) => (u.username && u.username.toLowerCase() === backendRes.user.username.toLowerCase()) || u.email.toLowerCase() === backendRes.user.username.toLowerCase()
+            );
+            mustChange = matchedLocal ? !!matchedLocal.mustChangePassword : false;
+          }
 
           const loggedUser = {
             id: String(backendRes.user.id),
@@ -230,8 +265,12 @@ export const AuthProvider = ({ children }) => {
         throw new Error('Authentication service did not return a valid session token.');
       }
 
-      // Fallback: Search credentials matching email or username from stored user directory
-      const users = getAdminUsers();
+      // Demo Mode only fallback: Search credentials matching email or username from stored user directory
+      const demo = await loadDemoAuthDeps();
+      if (!demo) {
+        throw new Error('Demo authentication dependencies could not be loaded.');
+      }
+      const users = demo.helper.getAdminUsers();
       const matched = users.find(
         (u) => u.email.toLowerCase() === trimmedIdentifier.toLowerCase() || (u.username && u.username.toLowerCase() === trimmedIdentifier.toLowerCase())
       );
@@ -244,13 +283,13 @@ export const AuthProvider = ({ children }) => {
         throw new Error('Your account status is currently suspended. Please contact your administrator.');
       }
 
-      const isPasswordCorrect = verifyPassword(password, matched.password);
+      const isPasswordCorrect = demo.security.verifyPassword(password, matched.password);
       if (!isPasswordCorrect) {
         throw new Error('Invalid username/email or password.');
       }
 
       const userRole = matched.role;
-      const issuedToken = generateToken({
+      const issuedToken = demo.jwt.generateToken({
         id: matched.id,
         name: matched.name,
         username: matched.username,
@@ -305,16 +344,6 @@ export const AuthProvider = ({ children }) => {
     }
 
     try {
-      const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true';
-      const allUsers = getAdminUsers();
-      const userIdent = user.email ? (user.email.includes('@') ? user.email.split('@')[0].toLowerCase() : user.email.toLowerCase()) : '';
-      const index = allUsers.findIndex(
-        (u) => u.id === user.id || 
-               (u.email && u.email.toLowerCase() === user.email.toLowerCase()) || 
-               (u.username && u.username.toLowerCase() === userIdent) ||
-               (u.name && u.name.toLowerCase() === user.name.toLowerCase())
-      );
-
       // Sync new password to Spring Boot backend Oracle DB via authApi.changePassword
       try {
         await authApi.changePassword({ oldPassword, newPassword });
@@ -323,38 +352,45 @@ export const AuthProvider = ({ children }) => {
         throw new Error(backendErr?.message || 'Failed to update password on server.');
       }
 
-      if (isDemoMode && index !== -1) {
-        const hashedPassword = hashPassword(newPassword);
-        allUsers[index].password = hashedPassword;
-        allUsers[index].mustChangePassword = false;
-        allUsers[index].isActivated = true;
-        saveAdminUsers(allUsers);
-      } else if (index !== -1) {
-        allUsers[index].mustChangePassword = false;
-        allUsers[index].isActivated = true;
-        saveAdminUsers(allUsers);
-      }
-
       const updatedUser = {
         ...user,
         mustChangePassword: false,
       };
 
       let newToken = token;
-      // Only mint a local demo token when running in Demo Mode
-      if (isDemoMode) {
-        const { valid } = token ? verifyToken(token) : { valid: false };
-        if (!token || valid) {
-          newToken = generateToken({
-            id: updatedUser.id,
-            name: updatedUser.name,
-            username: (index !== -1 && allUsers[index].username) ? allUsers[index].username : updatedUser.email,
-            email: updatedUser.email,
-            role: updatedUser.role,
-            facilityId: updatedUser.facilityId,
-            facilityName: updatedUser.facilityName,
-            location: updatedUser.location,
-          });
+      // Only update local demo user directory and mint a local demo token when running in Demo Mode
+      if (import.meta.env.VITE_DEMO_MODE === 'true') {
+        const demo = await loadDemoAuthDeps();
+        if (demo) {
+          const allUsers = demo.helper.getAdminUsers();
+          const userIdent = user.email ? (user.email.includes('@') ? user.email.split('@')[0].toLowerCase() : user.email.toLowerCase()) : '';
+          const index = allUsers.findIndex(
+            (u) => u.id === user.id ||
+                   (u.email && u.email.toLowerCase() === user.email.toLowerCase()) ||
+                   (u.username && u.username.toLowerCase() === userIdent) ||
+                   (u.name && u.name.toLowerCase() === user.name.toLowerCase())
+          );
+
+          if (index !== -1) {
+            allUsers[index].password = demo.security.hashPassword(newPassword);
+            allUsers[index].mustChangePassword = false;
+            allUsers[index].isActivated = true;
+            demo.helper.saveAdminUsers(allUsers);
+          }
+
+          const { valid } = token ? demo.jwt.verifyToken(token) : { valid: false };
+          if (!token || valid) {
+            newToken = demo.jwt.generateToken({
+              id: updatedUser.id,
+              name: updatedUser.name,
+              username: (index !== -1 && allUsers[index].username) ? allUsers[index].username : updatedUser.email,
+              email: updatedUser.email,
+              role: updatedUser.role,
+              facilityId: updatedUser.facilityId,
+              facilityName: updatedUser.facilityName,
+              location: updatedUser.location,
+            });
+          }
         }
       }
 

@@ -19,13 +19,7 @@ import {
   Ban,
   CheckCircle2
 } from 'lucide-react';
-import { 
-  getPHCs, 
-  savePHCs, 
-  addAuditLog,
-  getAdminUsers,
-  saveAdminUsers
-} from './localStorageHelper';
+import { demoAuditLog, loadDemoHelper } from '../../utils/demoBridge';
 import { adminApi } from '../../utils/apiClient';
 import { Card, CardContent, Badge, Button } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
@@ -77,41 +71,83 @@ export default function PHCManagement() {
   }, [searchParams]);
 
   const refreshDatasets = async () => {
-    let localPhcs = getPHCs();
-    setUsers(getAdminUsers());
+    if (import.meta.env.VITE_DEMO_MODE === 'true') {
+      const helper = await loadDemoHelper();
+      let localPhcs = helper ? helper.getPHCs() : [];
+      if (helper) setUsers(helper.getAdminUsers());
+
+      try {
+        const backendPhcs = await adminApi.getPHCs();
+        if (Array.isArray(backendPhcs)) {
+          const liveList = backendPhcs.map((bp) => {
+            const existing = localPhcs.find(lp => lp.code === bp.code || String(lp.id) === String(bp.id));
+            return {
+              id: String(bp.id),
+              name: bp.name,
+              code: bp.code,
+              district: bp.district || 'Coimbatore',
+              beds: bp.beds || existing?.beds || 15,
+              contactNumber: bp.contactNumber || existing?.contactNumber || '+91 94421 00000',
+              status: 'active',
+              establishedYear: bp.establishedYear || existing?.establishedYear || 2020,
+            };
+          });
+
+          localPhcs.forEach(lp => {
+            if (!liveList.some(l => l.code === lp.code || l.id === lp.id)) {
+              liveList.push(lp);
+            }
+          });
+
+          localPhcs = liveList;
+        }
+      } catch (backendErr) {
+        console.warn('Demo PHC fetch note:', backendErr);
+      }
+
+      setPhcs(localPhcs);
+      if (helper) helper.savePHCs(localPhcs);
+      return;
+    }
 
     try {
-      const backendPhcs = await adminApi.getPHCs();
-      if (Array.isArray(backendPhcs)) {
-        const liveList = backendPhcs.map((bp) => {
-          const existing = localPhcs.find(lp => lp.code === bp.code || String(lp.id) === String(bp.id));
-          return {
+      const [backendPhcs, backendUsers] = await Promise.all([
+        adminApi.getPHCs(),
+        adminApi.getUsers().catch(() => [])
+      ]);
+      const liveList = Array.isArray(backendPhcs)
+        ? backendPhcs.map((bp) => ({
             id: String(bp.id),
             name: bp.name,
             code: bp.code,
-            district: bp.district || 'Coimbatore',
-            beds: bp.beds || existing?.beds || 15,
-            contactNumber: bp.contactNumber || existing?.contactNumber || '+91 94421 00000',
+            district: bp.district || bp.block || '',
+            beds: bp.beds || 0,
+            contactNumber: bp.contactNumber || '',
             status: 'active',
-            establishedYear: bp.establishedYear || existing?.establishedYear || 2020,
-          };
-        });
+            establishedYear: bp.establishedYear || 2020,
+          }))
+        : [];
+      setPhcs(liveList);
 
-        // Retain any purely local PHCs
-        localPhcs.forEach(lp => {
-          if (!liveList.some(l => l.code === lp.code || l.id === lp.id)) {
-            liveList.push(lp);
-          }
-        });
-
-        localPhcs = liveList;
+      if (Array.isArray(backendUsers)) {
+        setUsers(
+          backendUsers.map((bu) => ({
+            id: String(bu.id),
+            name: bu.name || bu.username,
+            username: bu.username,
+            role: (bu.role || '').toLowerCase().includes('sup') ? 'supervisor' : (bu.role || '').toLowerCase(),
+            facilityId: bu.phcId || '',
+            facilityName: bu.phcId || '',
+            assignedPHC: bu.phcId || '',
+            status: bu.status || 'active',
+          }))
+        );
       }
     } catch (backendErr) {
-      console.warn('Backend PHC fetch note:', backendErr);
+      console.error('Backend PHC fetch error:', backendErr);
+      setPhcs([]);
+      showFeedback(`❌ Unable to load PHCs: ${backendErr?.message || 'Server error'}`);
     }
-
-    setPhcs(localPhcs);
-    savePHCs(localPhcs);
   };
 
   const showFeedback = (msg) => {
@@ -207,7 +243,7 @@ export default function PHCManagement() {
             block: data.district || 'Coimbatore',
           });
         }
-        addAuditLog(data.name, 'Admin', `Updated PHC details: ${data.code}`, 'info');
+        await demoAuditLog(data.name, 'Admin', `Updated PHC details: ${data.code}`, 'info');
         showFeedback(`✓ PHC updated successfully`);
       } else {
         // Add mode - Create in backend Oracle DB
@@ -218,12 +254,13 @@ export default function PHCManagement() {
           block: data.district || 'Coimbatore',
         });
         targetPhcId = String(created?.id || Date.now());
-        addAuditLog(data.name, 'Admin', `Registered new PHC center: ${data.code}`, 'success');
+        await demoAuditLog(data.name, 'Admin', `Registered new PHC center: ${data.code}`, 'success');
         showFeedback(`✓ PHC created successfully`);
       }
 
-      // Assign supervisor if selected
-      if (data.supervisorId) {
+      // Assign supervisor in Demo Mode only (backend supervisor assignment uses User Management)
+      if (import.meta.env.VITE_DEMO_MODE === 'true' && data.supervisorId) {
+        const helper = await loadDemoHelper();
         const updatedUsers = users.map(u => {
           if (u.id === data.supervisorId) {
             return {
@@ -235,7 +272,7 @@ export default function PHCManagement() {
           }
           return u;
         });
-        saveAdminUsers(updatedUsers);
+        if (helper) helper.saveAdminUsers(updatedUsers);
         setUsers(updatedUsers);
       }
       
@@ -249,8 +286,14 @@ export default function PHCManagement() {
   };
 
   // Soft Disable / Decommission Confirm Handler
-  const handleDisableConfirm = () => {
+  const handleDisableConfirm = async () => {
     if (!phcToDisable) return;
+
+    if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+      showFeedback('ℹ️ Disabling a PHC is not supported by the current backend API.');
+      setPhcToDisable(null);
+      return;
+    }
 
     const updatedPhcs = phcs.map(p => {
       if (p.id === phcToDisable.id) {
@@ -259,9 +302,10 @@ export default function PHCManagement() {
       return p;
     });
 
-    savePHCs(updatedPhcs);
+    const helper = await loadDemoHelper();
+    if (helper) helper.savePHCs(updatedPhcs);
     setPhcs(updatedPhcs);
-    addAuditLog(phcToDisable.name, 'Admin', `Decommissioned / Disabled PHC: ${phcToDisable.code}`, 'warning');
+    await demoAuditLog(phcToDisable.name, 'Admin', `Decommissioned / Disabled PHC: ${phcToDisable.code}`, 'warning');
     showFeedback(`✓ PHC disabled successfully`);
     setPhcToDisable(null);
 
@@ -271,7 +315,12 @@ export default function PHCManagement() {
   };
 
   // Re-enable PHC
-  const handleReenablePhc = (phc) => {
+  const handleReenablePhc = async (phc) => {
+    if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+      showFeedback('ℹ️ Re-enabling a PHC is not supported by the current backend API.');
+      return;
+    }
+
     const updatedPhcs = phcs.map(p => {
       if (p.id === phc.id) {
         return { ...p, status: 'active' };
@@ -279,9 +328,10 @@ export default function PHCManagement() {
       return p;
     });
 
-    savePHCs(updatedPhcs);
+    const helper = await loadDemoHelper();
+    if (helper) helper.savePHCs(updatedPhcs);
     setPhcs(updatedPhcs);
-    addAuditLog(phc.name, 'Admin', `Re-activated PHC: ${phc.code}`, 'success');
+    await demoAuditLog(phc.name, 'Admin', `Re-activated PHC: ${phc.code}`, 'success');
     showFeedback(`✓ PHC updated successfully`);
 
     if (inspectPhc && inspectPhc.id === phc.id) {

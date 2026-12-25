@@ -25,13 +25,8 @@ import {
   UserCheck,
   Info
 } from 'lucide-react';
-import { 
-  getAdminUsers, 
-  saveAdminUsers, 
-  getPHCs, 
-  addAuditLog 
-} from './localStorageHelper';
-import { hashPassword, generateTempPassword } from '../../utils/security';
+import { demoAuditLog, hashDemoPassword, loadDemoHelper } from '../../utils/demoBridge';
+import { generateTempPassword } from '../../utils/passwordGen';
 import { adminApi } from '../../utils/apiClient';
 import { Card, CardContent, Badge, Button } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
@@ -80,8 +75,9 @@ export default function UserManagement() {
 
   const refreshDatasets = async () => {
     try {
-      let localUsers = getAdminUsers();
-      
+      const helper = import.meta.env.VITE_DEMO_MODE === 'true' ? await loadDemoHelper() : null;
+      let localUsers = helper ? helper.getAdminUsers() : [];
+
       let livePhcs = [];
       try {
         const fetchedPhcs = await adminApi.getPHCs();
@@ -97,14 +93,20 @@ export default function UserManagement() {
             establishedYear: p.establishedYear || 2020
           }));
           setPhcs(livePhcs);
-        } else {
-          livePhcs = getPHCs();
+        } else if (helper) {
+          livePhcs = helper.getPHCs();
           setPhcs(livePhcs);
+        } else {
+          setPhcs([]);
         }
       } catch (err) {
         console.warn('Backend PHC fetch note:', err);
-        livePhcs = getPHCs();
-        setPhcs(livePhcs);
+        if (helper) {
+          livePhcs = helper.getPHCs();
+          setPhcs(livePhcs);
+        } else {
+          setPhcs([]);
+        }
       }
 
       // Fetch live users from Spring Boot backend Oracle DB
@@ -117,7 +119,7 @@ export default function UserManagement() {
 
           const liveSupervisors = supervisorBackendUsers.map((bu) => {
             const matchedPhc = livePhcs.find(p => p.code === bu.phcId || String(p.id) === String(bu.phcId));
-            const existingLocal = localUsers.find(lu => lu.username === bu.username || String(lu.id) === String(bu.id));
+            const existingLocal = helper ? localUsers.find(lu => lu.username === bu.username || String(lu.id) === String(bu.id)) : null;
             return {
               id: String(bu.id),
               name: bu.name || bu.username,
@@ -125,9 +127,9 @@ export default function UserManagement() {
               email: bu.username.includes('@') ? bu.username : `${bu.username.toLowerCase()}@ashacompanion.org`,
               role: 'supervisor',
               facilityId: bu.phcId || 'PHC_01',
-              facilityName: matchedPhc ? matchedPhc.name : (bu.phcId ? `PHC ${bu.phcId}` : 'Madukkarai PHC'),
-              status: existingLocal?.status || 'active',
-              contactNumber: bu.phone || existingLocal?.contactNumber || '+91 94421 00100',
+              facilityName: matchedPhc ? matchedPhc.name : (bu.phcId ? `PHC ${bu.phcId}` : 'Unassigned PHC'),
+              status: bu.status || existingLocal?.status || 'active',
+              contactNumber: bu.phone || existingLocal?.contactNumber || '',
               location: bu.location || existingLocal?.location || 'PHC Sector',
               isActivated: true,
               mustChangePassword: false,
@@ -138,11 +140,17 @@ export default function UserManagement() {
           localUsers = liveSupervisors;
         }
       } catch (backendErr) {
-        console.warn('Backend user fetch fallback to local:', backendErr);
+        if (!helper) {
+          console.error('Backend user fetch error:', backendErr);
+          setErrorMessage(backendErr?.message || 'Unable to load Supervisors from the backend.');
+          setUsers([]);
+          return;
+        }
+        console.warn('Demo user fetch fallback to local:', backendErr);
       }
 
       setUsers(localUsers);
-      saveAdminUsers(localUsers);
+      if (helper) helper.saveAdminUsers(localUsers);
     } catch (err) {
       console.error(err);
       setErrorMessage("Unable to load Supervisors. Please try again.");
@@ -232,7 +240,7 @@ export default function UserManagement() {
             status: data.status,
           });
         }
-        addAuditLog(facilityName, 'Admin', `Updated PHC Supervisor account: ${data.name}`, 'info');
+        await demoAuditLog(facilityName, 'Admin', `Updated PHC Supervisor account: ${data.name}`, 'info');
         showFeedback('✓ Supervisor updated successfully');
       } else {
         // Create Mode with temporary password
@@ -247,7 +255,7 @@ export default function UserManagement() {
           phone: data.contactNumber,
         });
 
-        addAuditLog(facilityName, 'Admin', `Provisioned new PHC Supervisor: ${data.name}`, 'success');
+        await demoAuditLog(facilityName, 'Admin', `Provisioned new PHC Supervisor: ${data.name}`, 'success');
         showFeedback('✓ Supervisor created successfully');
 
         // Open credentials popup
@@ -276,34 +284,35 @@ export default function UserManagement() {
       const generatedPass = generateTempPassword();
 
       // Sync password reset credentials to Spring Boot backend Oracle DB
-      try {
-        await adminApi.createUser({
-          name: user.name,
-          username: user.username || user.email,
-          password: generatedPass,
-          role: 'PHC_SUPERVISOR',
-          phcId: user.facilityId || 'PHC_01',
-          phone: user.contactNumber,
-        });
-      } catch (apiErr) {
-        console.error('Backend password reset sync error:', apiErr);
-      }
-
-      const updatedUsers = users.map((u) => {
-        if (u.id === user.id) {
-          return {
-            ...u,
-            password: hashPassword(generatedPass),
-            mustChangePassword: true,
-            isActivated: false,
-          };
-        }
-        return u;
+      await adminApi.createUser({
+        name: user.name,
+        username: user.username || user.email,
+        password: generatedPass,
+        role: 'PHC_SUPERVISOR',
+        phcId: user.facilityId || 'PHC_01',
+        phone: user.contactNumber,
       });
 
-      saveAdminUsers(updatedUsers);
-      setUsers(updatedUsers);
-      addAuditLog(user.facilityName, 'Admin', `Reset password for PHC Supervisor: ${user.name}`, 'warning');
+      if (import.meta.env.VITE_DEMO_MODE === 'true') {
+        const helper = await loadDemoHelper();
+        const hashedPass = await hashDemoPassword(generatedPass);
+        const updatedUsers = users.map((u) => {
+          if (u.id === user.id) {
+            return {
+              ...u,
+              password: hashedPass,
+              mustChangePassword: true,
+              isActivated: false,
+            };
+          }
+          return u;
+        });
+
+        if (helper) helper.saveAdminUsers(updatedUsers);
+        setUsers(updatedUsers);
+      }
+
+      await demoAuditLog(user.facilityName, 'Admin', `Reset password for PHC Supervisor: ${user.name}`, 'warning');
       showFeedback('✓ Supervisor password reset successfully');
 
       setTempCredsModal({
@@ -319,19 +328,36 @@ export default function UserManagement() {
   };
 
   // Soft Disable Handler
-  const handleDisableConfirm = () => {
+  const handleDisableConfirm = async () => {
     if (!userToDisable) return;
     try {
-      const updatedUsers = users.map((u) => {
-        if (u.id === userToDisable.id) {
-          return { ...u, status: 'inactive' };
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const backendId = Number(userToDisable.id);
+        if (!backendId || isNaN(backendId) || backendId <= 0) {
+          throw new Error('Invalid backend user ID.');
         }
-        return u;
-      });
+        await adminApi.updateUser(backendId, {
+          name: userToDisable.name,
+          phcId: userToDisable.facilityId,
+          phone: userToDisable.contactNumber,
+          location: userToDisable.location,
+          status: 'inactive',
+        });
+        await refreshDatasets();
+      } else {
+        const helper = await loadDemoHelper();
+        const updatedUsers = users.map((u) => {
+          if (u.id === userToDisable.id) {
+            return { ...u, status: 'inactive' };
+          }
+          return u;
+        });
 
-      saveAdminUsers(updatedUsers);
-      setUsers(updatedUsers);
-      addAuditLog(userToDisable.facilityName, 'Admin', `Disabled PHC Supervisor account: ${userToDisable.name}`, 'warning');
+        if (helper) helper.saveAdminUsers(updatedUsers);
+        setUsers(updatedUsers);
+      }
+
+      await demoAuditLog(userToDisable.facilityName, 'Admin', `Disabled PHC Supervisor account: ${userToDisable.name}`, 'warning');
       showFeedback('✓ Supervisor disabled successfully');
 
       if (userToInspect && userToInspect.id === userToDisable.id) {
@@ -341,24 +367,41 @@ export default function UserManagement() {
       setUserToDisable(null);
     } catch (err) {
       console.error(err);
-      setErrorMessage("Unable to update Supervisor status.");
+      setErrorMessage(err?.message || "Unable to update Supervisor status.");
     }
   };
 
   // Re-enable Supervisor Handler
-  const handleReenableUser = (user, e) => {
+  const handleReenableUser = async (user, e) => {
     if (e) e.stopPropagation();
     try {
-      const updatedUsers = users.map((u) => {
-        if (u.id === user.id) {
-          return { ...u, status: 'active' };
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        const backendId = Number(user.id);
+        if (!backendId || isNaN(backendId) || backendId <= 0) {
+          throw new Error('Invalid backend user ID.');
         }
-        return u;
-      });
+        await adminApi.updateUser(backendId, {
+          name: user.name,
+          phcId: user.facilityId,
+          phone: user.contactNumber,
+          location: user.location,
+          status: 'active',
+        });
+        await refreshDatasets();
+      } else {
+        const helper = await loadDemoHelper();
+        const updatedUsers = users.map((u) => {
+          if (u.id === user.id) {
+            return { ...u, status: 'active' };
+          }
+          return u;
+        });
 
-      saveAdminUsers(updatedUsers);
-      setUsers(updatedUsers);
-      addAuditLog(user.facilityName, 'Admin', `Re-activated PHC Supervisor account: ${user.name}`, 'success');
+        if (helper) helper.saveAdminUsers(updatedUsers);
+        setUsers(updatedUsers);
+      }
+
+      await demoAuditLog(user.facilityName, 'Admin', `Re-activated PHC Supervisor account: ${user.name}`, 'success');
       showFeedback('✓ Supervisor updated successfully');
 
       if (userToInspect && userToInspect.id === user.id) {
@@ -366,7 +409,7 @@ export default function UserManagement() {
       }
     } catch (err) {
       console.error(err);
-      setErrorMessage("Unable to update Supervisor status.");
+      setErrorMessage(err?.message || "Unable to update Supervisor status.");
     }
   };
 
@@ -393,13 +436,18 @@ export default function UserManagement() {
         }
       }
 
-      // Clean from local users and state
-      const currentLocal = getAdminUsers();
-      const updatedLocal = currentLocal.filter(u => u.id !== userToDelete.id && u.username !== userToDelete.username);
-      saveAdminUsers(updatedLocal);
+      // Clean from local demo store when in Demo Mode
+      if (import.meta.env.VITE_DEMO_MODE === 'true') {
+        const helper = await loadDemoHelper();
+        if (helper) {
+          const currentLocal = helper.getAdminUsers();
+          const updatedLocal = currentLocal.filter(u => u.id !== userToDelete.id && u.username !== userToDelete.username);
+          helper.saveAdminUsers(updatedLocal);
+        }
+      }
       setUsers(prev => prev.filter(u => u.id !== userToDelete.id && u.username !== userToDelete.username));
 
-      addAuditLog(userToDelete.facilityName, 'Admin', `Revoked and deleted Supervisor account: ${userToDelete.name}`, 'warning');
+      await demoAuditLog(userToDelete.facilityName, 'Admin', `Revoked and deleted Supervisor account: ${userToDelete.name}`, 'warning');
       showFeedback('✓ Supervisor deleted successfully');
       
       if (userToInspect && userToInspect.id === userToDelete.id) {
@@ -410,14 +458,21 @@ export default function UserManagement() {
       await refreshDatasets();
     } catch (err) {
       console.error('Delete supervisor error:', err);
-      const currentLocal = getAdminUsers();
-      const updatedLocal = currentLocal.filter(u => u.id !== userToDelete.id && u.username !== userToDelete.username);
-      saveAdminUsers(updatedLocal);
-      setUsers(prev => prev.filter(u => u.id !== userToDelete.id && u.username !== userToDelete.username));
-      
+      if (import.meta.env.VITE_DEMO_MODE === 'true') {
+        const helper = await loadDemoHelper();
+        if (helper) {
+          const currentLocal = helper.getAdminUsers();
+          const updatedLocal = currentLocal.filter(u => u.id !== userToDelete.id && u.username !== userToDelete.username);
+          helper.saveAdminUsers(updatedLocal);
+        }
+        setUsers(prev => prev.filter(u => u.id !== userToDelete.id && u.username !== userToDelete.username));
+        setUserToDelete(null);
+        await refreshDatasets();
+        showFeedback('✓ Supervisor removed');
+        return;
+      }
       setUserToDelete(null);
-      await refreshDatasets();
-      showFeedback('✓ Supervisor removed');
+      setErrorMessage(err?.message || 'Failed to delete Supervisor account.');
     }
   };
 
