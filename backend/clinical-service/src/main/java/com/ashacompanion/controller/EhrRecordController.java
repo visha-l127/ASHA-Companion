@@ -5,6 +5,7 @@ import com.ashacompanion.entity.User;
 import com.ashacompanion.repository.EhrRecordRepository;
 import com.ashacompanion.repository.UserRepository;
 import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -22,6 +23,9 @@ public class EhrRecordController {
     private final EhrRecordRepository ehrRecordRepository;
     private final UserRepository userRepository;
 
+    @Value("${app.seed.mock-data:false}")
+    private boolean seedMockData;
+
     public EhrRecordController(EhrRecordRepository ehrRecordRepository, UserRepository userRepository) {
         this.ehrRecordRepository = ehrRecordRepository;
         this.userRepository = userRepository;
@@ -38,6 +42,9 @@ public class EhrRecordController {
 
     @PostConstruct
     public void seedMockRecords() {
+        if (!seedMockData) {
+            return;
+        }
         if (ehrRecordRepository.count() == 0) {
             String defaultPhc = "PHC_N1_1786513619";
 

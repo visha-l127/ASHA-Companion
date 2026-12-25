@@ -6,6 +6,7 @@ import com.ashacompanion.dto.UserResponseDTO;
 import com.ashacompanion.entity.User;
 import com.ashacompanion.exception.DuplicateUsernameException;
 import com.ashacompanion.repository.UserRepository;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import com.ashacompanion.exception.ResourceNotFoundException;
 import com.ashacompanion.repository.PHCRepository;
@@ -36,6 +37,7 @@ public class AuthService {
 
         // Force role to ASHA to prevent privilege escalation
         user.setRole("ASHA");
+        user.setStatus("active");
 
         // Validate PHC code if supplied
         if (user.getPhcId() != null && !user.getPhcId().trim().isEmpty()) {
@@ -65,6 +67,10 @@ public class AuthService {
             throw new BadCredentialsException("Invalid username or password");
         }
 
+        if (!"active".equalsIgnoreCase(user.getStatus())) {
+            throw new AccessDeniedException("Account is inactive or suspended. Please contact your administrator.");
+        }
+
         String token = jwtService.generateToken(user);
         UserResponseDTO userDto = new UserResponseDTO(user);
         return new LoginResponse(token, userDto);
@@ -74,10 +80,12 @@ public class AuthService {
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with username: " + username));
 
-        if (oldPassword != null && !oldPassword.trim().isEmpty()) {
-            if (!passwordEncoder.matches(oldPassword, user.getPassword())) {
-                throw new BadCredentialsException("Incorrect current password");
-            }
+        if (oldPassword == null || oldPassword.isBlank()) {
+            throw new BadCredentialsException("Current password is required");
+        }
+
+        if (!passwordEncoder.matches(oldPassword, user.getPassword())) {
+            throw new BadCredentialsException("Incorrect current password");
         }
 
         user.setPassword(passwordEncoder.encode(newPassword));

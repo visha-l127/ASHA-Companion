@@ -57,18 +57,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                 authorities
                         );
                         authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                        System.out.println("JWT AUTH FILTER: Setting authentication for user " + username + " with authorities " + authorities);
                         SecurityContextHolder.getContext().setAuthentication(authToken);
                     }
-                } else {
-                    System.out.println("JWT AUTH FILTER: Token validation failed for user " + username);
                 }
-            } else {
-                System.out.println("JWT AUTH FILTER: Username is null or authentication already exists");
             }
         } catch (Exception e) {
-            System.out.println("JWT AUTH FILTER EXCEPTION: " + e.getMessage());
-            e.printStackTrace();
+            logger.warn("JWT authentication failed: " + e.getMessage());
         }
 
         filterChain.doFilter(request, response);

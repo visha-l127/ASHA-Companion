@@ -20,9 +20,7 @@ public class OpenApiConfig {
         final String securitySchemeName = "bearerAuth";
         return new OpenAPI()
                 .servers(List.of(
-                        new Server().url("/").description("Current Server / API Gateway (Relative)"),
-                        new Server().url("http://localhost:8081").description("API Gateway (localhost:8081)"),
-                        new Server().url("http://localhost:8082").description("Auth Service Direct (localhost:8082)")
+                        new Server().url("/").description("Current Server / API Gateway (Relative)")
                 ))
                 .info(new Info()
                         .title("ASHA Companion Backend API")

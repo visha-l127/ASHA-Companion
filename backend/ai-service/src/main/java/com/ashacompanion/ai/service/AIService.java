@@ -56,15 +56,16 @@ public class AIService {
         }
 
         if ("ASHA".equals(role)) {
-            if (patient.getAshaWorkerId() != null && !Objects.equals(patient.getAshaWorkerId(), currentUser.getId())) {
-                throw new AccessDeniedException("Access denied: Patient is assigned to a different ASHA worker");
+            if (patient.getAshaWorkerId() == null || !Objects.equals(patient.getAshaWorkerId(), currentUser.getId())) {
+                throw new AccessDeniedException("Access denied: Patient is not assigned to this ASHA worker");
             }
             return;
         }
 
         if ("PHC_SUPERVISOR".equals(role)) {
-            if (currentUser.getPhcId() != null && patient.getPhcId() != null && !currentUser.getPhcId().equals(patient.getPhcId())) {
-                throw new AccessDeniedException("Access denied: Patient belongs to a different PHC facility");
+            if (currentUser.getPhcId() == null || currentUser.getPhcId().isBlank()
+                    || patient.getPhcId() == null || !currentUser.getPhcId().equals(patient.getPhcId())) {
+                throw new AccessDeniedException("Access denied: Patient does not belong to this PHC facility");
             }
             return;
         }
@@ -245,23 +246,23 @@ public class AIService {
 
         if ("PHARMACIST".equals(role)) {
             // Pharmacists get inventory AI counts only
-            long stockout = restTemplate.getForObject("http://PHARMACY-SERVICE/internal/batches/stockout-count", Long.class);
-            long expiry = restTemplate.getForObject("http://PHARMACY-SERVICE/internal/batches/expiry-count", Long.class);
-            return new AIDashboardSummaryDTO(0, 0, 0, stockout, expiry);
+            Long stockoutRes = restTemplate.getForObject("http://PHARMACY-SERVICE/internal/batches/stockout-count", Long.class);
+            Long expiryRes = restTemplate.getForObject("http://PHARMACY-SERVICE/internal/batches/expiry-count", Long.class);
+            return new AIDashboardSummaryDTO(0, 0, 0, stockoutRes != null ? stockoutRes : 0L, expiryRes != null ? expiryRes : 0L);
         }
 
-        long highRiskMaternal = restTemplate.getForObject("http://CLINICAL-SERVICE/internal/maternal/high-risk-count", Long.class);
-        long immunizationDefaulter = restTemplate.getForObject("http://CLINICAL-SERVICE/internal/immunization/defaulter-count", Long.class);
-        long nutritionRisk = restTemplate.getForObject("http://CLINICAL-SERVICE/internal/nutrition/risk-count", Long.class);
-        long stockout = restTemplate.getForObject("http://PHARMACY-SERVICE/internal/batches/stockout-count", Long.class);
-        long expiry = restTemplate.getForObject("http://PHARMACY-SERVICE/internal/batches/expiry-count", Long.class);
+        Long highRiskMaternalRes = restTemplate.getForObject("http://CLINICAL-SERVICE/internal/maternal/high-risk-count", Long.class);
+        Long immunizationDefaulterRes = restTemplate.getForObject("http://CLINICAL-SERVICE/internal/immunization/defaulter-count", Long.class);
+        Long nutritionRiskRes = restTemplate.getForObject("http://CLINICAL-SERVICE/internal/nutrition/risk-count", Long.class);
+        Long stockoutRes = restTemplate.getForObject("http://PHARMACY-SERVICE/internal/batches/stockout-count", Long.class);
+        Long expiryRes = restTemplate.getForObject("http://PHARMACY-SERVICE/internal/batches/expiry-count", Long.class);
 
         return new AIDashboardSummaryDTO(
-            highRiskMaternal,
-            immunizationDefaulter,
-            nutritionRisk,
-            stockout,
-            expiry
+            highRiskMaternalRes != null ? highRiskMaternalRes : 0L,
+            immunizationDefaulterRes != null ? immunizationDefaulterRes : 0L,
+            nutritionRiskRes != null ? nutritionRiskRes : 0L,
+            stockoutRes != null ? stockoutRes : 0L,
+            expiryRes != null ? expiryRes : 0L
         );
     }
 

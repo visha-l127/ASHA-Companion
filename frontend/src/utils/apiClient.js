@@ -1,6 +1,6 @@
 import { handleMockRequest } from '../mocks/mockApiClient.js';
 
-export const API_BASE_URL = '';
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
 
 // Helper to get stored JWT token
 export const getAuthToken = () => {

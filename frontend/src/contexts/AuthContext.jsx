@@ -32,6 +32,8 @@ export const AuthProvider = ({ children }) => {
       const savedToken = sessionStorage.getItem('asha_ehr_token') || localStorage.getItem('asha_ehr_token');
       const savedUserStr = sessionStorage.getItem('asha_ehr_user') || localStorage.getItem('asha_ehr_user');
 
+      const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true';
+
       if (savedToken && savedUserStr) {
         try {
           const parsedUser = JSON.parse(savedUserStr);
@@ -41,7 +43,7 @@ export const AuthProvider = ({ children }) => {
           setUser(null);
           setToken(null);
         }
-      } else if (savedToken) {
+      } else if (isDemoMode && savedToken) {
         const { valid, payload } = verifyToken(savedToken);
         if (valid && payload) {
           const allUsers = getAdminUsers();
@@ -66,6 +68,9 @@ export const AuthProvider = ({ children }) => {
             setToken(savedToken);
           }
         }
+      } else if (!isDemoMode && savedToken && !savedUserStr) {
+        localStorage.removeItem('asha_ehr_token');
+        sessionStorage.removeItem('asha_ehr_token');
       }
 
       const savedRecords = localStorage.getItem('asha_ehr_records');
@@ -200,11 +205,29 @@ export const AuthProvider = ({ children }) => {
           };
         }
       } catch (backendErr) {
-        // If credentials failed on backend, throw exact backend error message
-        if (backendErr.message && !backendErr.message.includes('Failed to fetch') && !backendErr.message.includes('NetworkError')) {
+        const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true';
+        const isNetworkError =
+          !backendErr.message ||
+          backendErr.message.includes('Failed to fetch') ||
+          backendErr.message.includes('NetworkError');
+
+        // Never fall back to localStorage auth in live (non-demo) mode
+        if (!isDemoMode) {
+          if (isNetworkError) {
+            throw new Error('Unable to reach the backend server. Please check your connection and try again.');
+          }
           throw backendErr;
         }
-        console.warn('Backend service offline or unreachable, falling back to local storage auth:', backendErr);
+
+        // In Demo Mode only, surface non-network errors directly
+        if (!isNetworkError) {
+          throw backendErr;
+        }
+        console.warn('Demo mode mock auth unavailable, falling back to local storage auth:', backendErr);
+      }
+
+      if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+        throw new Error('Authentication service did not return a valid session token.');
       }
 
       // Fallback: Search credentials matching email or username from stored user directory
@@ -275,10 +298,14 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const updateUserPassword = async (newPassword) => {
+  const updateUserPassword = async (newPassword, oldPassword) => {
     if (!user) throw new Error('No authenticated user session found.');
+    if (!oldPassword || !oldPassword.trim()) {
+      throw new Error('Current or temporary password is required.');
+    }
 
     try {
+      const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true';
       const allUsers = getAdminUsers();
       const userIdent = user.email ? (user.email.includes('@') ? user.email.split('@')[0].toLowerCase() : user.email.toLowerCase()) : '';
       const index = allUsers.findIndex(
@@ -290,15 +317,19 @@ export const AuthProvider = ({ children }) => {
 
       // Sync new password to Spring Boot backend Oracle DB via authApi.changePassword
       try {
-        await authApi.changePassword({ newPassword });
+        await authApi.changePassword({ oldPassword, newPassword });
       } catch (backendErr) {
         console.error('Backend password update error:', backendErr);
         throw new Error(backendErr?.message || 'Failed to update password on server.');
       }
 
-      if (index !== -1) {
+      if (isDemoMode && index !== -1) {
         const hashedPassword = hashPassword(newPassword);
         allUsers[index].password = hashedPassword;
+        allUsers[index].mustChangePassword = false;
+        allUsers[index].isActivated = true;
+        saveAdminUsers(allUsers);
+      } else if (index !== -1) {
         allUsers[index].mustChangePassword = false;
         allUsers[index].isActivated = true;
         saveAdminUsers(allUsers);
@@ -310,20 +341,21 @@ export const AuthProvider = ({ children }) => {
       };
 
       let newToken = token;
-      // Only generate a new token if we don't have a backend token 
-      // (meaning the current token is a local token or doesn't exist)
-      const { valid } = token ? verifyToken(token) : { valid: false };
-      if (!token || valid) {
-        newToken = generateToken({
-          id: updatedUser.id,
-          name: updatedUser.name,
-          username: (index !== -1 && allUsers[index].username) ? allUsers[index].username : updatedUser.email,
-          email: updatedUser.email,
-          role: updatedUser.role,
-          facilityId: updatedUser.facilityId,
-          facilityName: updatedUser.facilityName,
-          location: updatedUser.location,
-        });
+      // Only mint a local demo token when running in Demo Mode
+      if (isDemoMode) {
+        const { valid } = token ? verifyToken(token) : { valid: false };
+        if (!token || valid) {
+          newToken = generateToken({
+            id: updatedUser.id,
+            name: updatedUser.name,
+            username: (index !== -1 && allUsers[index].username) ? allUsers[index].username : updatedUser.email,
+            email: updatedUser.email,
+            role: updatedUser.role,
+            facilityId: updatedUser.facilityId,
+            facilityName: updatedUser.facilityName,
+            location: updatedUser.location,
+          });
+        }
       }
 
       setUser(updatedUser);

@@ -26,6 +26,7 @@ const checkNumber = (p) => /[0-9]/.test(p);
 const checkSpecial = (p) => /[^A-Za-z0-9]/.test(p);
 
 const createPasswordSchema = z.object({
+  currentPassword: z.string().min(1, { message: 'Current or temporary password is required' }),
   password: z.string().min(1, { message: 'New password is required' }),
   confirmPassword: z.string().min(1, { message: 'Password confirmation is required' }),
 }).refine((data) => data.password === data.confirmPassword, {
@@ -37,6 +38,7 @@ export default function CreatePassword() {
   const navigate = useNavigate();
   const { user, updateUserPassword } = useAuth();
 
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -50,6 +52,7 @@ export default function CreatePassword() {
   } = useForm({
     resolver: zodResolver(createPasswordSchema),
     defaultValues: {
+      currentPassword: '',
       password: '',
       confirmPassword: '',
     }
@@ -75,7 +78,7 @@ export default function CreatePassword() {
     }
 
     try {
-      await updateUserPassword(data.password);
+      await updateUserPassword(data.password, data.currentPassword);
       setIsSuccess(true);
     } catch (err) {
       setGeneralError(err.message || 'Failed to update password. Please try again.');
@@ -199,6 +202,37 @@ export default function CreatePassword() {
                 </div>
               </div>
             )}
+
+            {/* Current / Temporary Password */}
+            <div>
+              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-1.5">
+                Current / Temporary Password
+              </label>
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                  <KeyRound className="h-4 w-4" />
+                </div>
+                <input
+                  type={showCurrentPassword ? 'text' : 'password'}
+                  placeholder="Enter your current or temporary password"
+                  {...register('currentPassword')}
+                  className={`pl-10 pr-10 py-2.5 border rounded-xl text-sm bg-white text-slate-900 transition-all w-full focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 ${
+                    errors.currentPassword ? 'border-rose-500 focus:border-rose-500' : 'border-slate-200 hover:border-slate-300'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label={showCurrentPassword ? 'Hide current password' : 'Show current password'}
+                >
+                  {showCurrentPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+              {errors.currentPassword && (
+                <p className="text-[11px] text-rose-600 mt-1 font-bold">{errors.currentPassword.message}</p>
+              )}
+            </div>
 
             {/* New Password */}
             <div>

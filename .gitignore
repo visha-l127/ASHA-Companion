@@ -19,10 +19,22 @@ backend/scratch/
 # ==========================
 *.log
 # ==========================
-# Environment Files
+# Environment & Secret Files
 # ==========================
 .env
 .env.local
+.env.*
+!.env.example
+backend/.env*
+!backend/.env.example
+frontend/.env*
+!frontend/.env.example
+**/wallet/
+*.sso
+*.jks
+*.p12
+*.pem
+*.key
 # ==========================
 # OS Files
 # ==========================
