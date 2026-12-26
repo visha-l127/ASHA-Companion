@@ -273,7 +273,7 @@ export default function VisitsPage() {
                       else if (pv.priorityLevel === 'MEDIUM') badgeColor = 'bg-amber-100 text-amber-800 font-semibold border border-amber-200';
                       
                       return (
-                        <tr key={`pv-${pv.patientId || idx}`} className="hover:bg-rose-50/10 transition-colors">
+                        <tr key={`pv-${pv.patientId || idx}-${idx}`} className="hover:bg-rose-50/10 transition-colors">
                           <td className="p-4">
                             <div className="flex flex-col gap-1">
                               <span className={`px-2.5 py-1 rounded-xl text-[10px] uppercase text-center tracking-wider ${badgeColor}`}>

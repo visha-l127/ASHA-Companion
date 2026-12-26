@@ -1,10 +1,12 @@
 import urllib.request
 import urllib.error
 import json
+import os
+import sys
 import time
 from datetime import datetime, timedelta
 
-BASE_URL = "http://localhost:8081"
+BASE_URL = os.environ.get("ASHA_API_BASE_URL", "http://localhost:8081")
 
 def make_request(url, method="GET", headers=None, body=None):
     if headers is None:
@@ -45,6 +47,19 @@ def run_tests():
     print("==========================================================================")
     
     ts = int(time.time())
+    admin_password = os.environ.get("ASHA_TEST_ADMIN_PASSWORD", "").strip()
+    test_user_password = os.environ.get("ASHA_TEST_USER_PASSWORD", "").strip()
+    missing_vars = [
+        name for name, val in [
+            ("ASHA_TEST_ADMIN_PASSWORD", admin_password),
+            ("ASHA_TEST_USER_PASSWORD", test_user_password),
+        ] if not val
+    ]
+    if missing_vars:
+        print(f"Missing required environment variable(s): {', '.join(missing_vars)}")
+        print("Set them in your shell before running this verification script (never commit real passwords).")
+        return False
+    invalid_password_check = f"invalid-{ts}-check"
     passed = 0
     failed = 0
 
@@ -67,39 +82,40 @@ def run_tests():
         print(f"TEST 1: Health Check Endpoint -> FAIL ({s_h})")
         failed += 1
 
-    # 2. Registration
-    reg_u = f"reg_user_{ts}"
-    s_reg, r_reg, _ = make_request("/auth/register", "POST", body={"name": "Reg User", "username": reg_u, "password": "Password123"})
-    if s_reg == 200:
-        print("TEST 2: User Registration -> PASS")
-        passed += 1
-    else:
-        print(f"TEST 2: User Registration -> FAIL ({s_reg})")
-        failed += 1
-
-    # 3. Duplicate Registration Rejection
-    s_dup_reg, r_dup_reg, _ = make_request("/auth/register", "POST", body={"name": "Reg User", "username": reg_u, "password": "Password123"})
-    if s_dup_reg == 409:
-        print("TEST 3: Duplicate Registration Rejection (409) -> PASS")
-        passed += 1
-    else:
-        print(f"TEST 3: Duplicate Registration Rejection -> FAIL ({s_dup_reg})")
-        failed += 1
-
-    # 4. Auth Login
-    s_l, r_l, _ = make_request("/auth/login", "POST", body={"username": "admin", "password": "Admin@123"})
+    # 2. Admin Login (first: registration requires ADMIN/PHC_SUPERVISOR
+    # when ALLOW_PUBLIC_REGISTRATION=false, the default since Phase 3.15)
+    s_l, r_l, _ = make_request("/auth/login", "POST", body={"username": "admin", "password": admin_password})
     if s_l == 200 and "token" in r_l:
         tokens["ADMIN"] = r_l.get("token")
-        print("TEST 4: Authentication Login -> PASS")
+        print("TEST 2: Authentication Login -> PASS")
         passed += 1
     else:
-        print(f"TEST 4: Authentication Login -> FAIL ({s_l})")
+        print(f"TEST 2: Authentication Login -> FAIL ({s_l})")
         failed += 1
 
-    headers_admin = {"Authorization": f"Bearer {tokens['ADMIN']}"}
+    headers_admin = {"Authorization": f"Bearer {tokens['ADMIN']}"} if "ADMIN" in tokens else {}
+
+    # 3. Registration (authenticated as admin)
+    reg_u = f"reg_user_{ts}"
+    s_reg, r_reg, _ = make_request("/auth/register", "POST", headers=headers_admin, body={"name": "Reg User", "username": reg_u, "password": test_user_password})
+    if s_reg == 200:
+        print("TEST 3: User Registration -> PASS")
+        passed += 1
+    else:
+        print(f"TEST 3: User Registration -> FAIL ({s_reg})")
+        failed += 1
+
+    # 4. Duplicate Registration Rejection
+    s_dup_reg, r_dup_reg, _ = make_request("/auth/register", "POST", headers=headers_admin, body={"name": "Reg User", "username": reg_u, "password": test_user_password})
+    if s_dup_reg == 409:
+        print("TEST 4: Duplicate Registration Rejection (409) -> PASS")
+        passed += 1
+    else:
+        print(f"TEST 4: Duplicate Registration Rejection -> FAIL ({s_dup_reg})")
+        failed += 1
 
     # 5. Invalid Login Rejection
-    s_bad_l, _, _ = make_request("/auth/login", "POST", body={"username": "admin", "password": "WrongPassword"})
+    s_bad_l, _, _ = make_request("/auth/login", "POST", body={"username": "admin", "password": invalid_password_check})
     if s_bad_l == 401:
         print("TEST 5: Invalid Login Rejection (401) -> PASS")
         passed += 1
@@ -116,7 +132,7 @@ def run_tests():
         print(f"TEST 6: Missing JWT Token Rejected -> FAIL ({s_no_jwt})")
         failed += 1
 
-    # 7. Invalid JWT -> 401
+    # 7. Invalid JWT -> 401 (deliberately invalid synthetic token for negative test)
     s_inv_jwt, _, _ = make_request("/patients", "GET", headers={"Authorization": "Bearer BadJwtToken"})
     if s_inv_jwt == 401:
         print("TEST 7: Invalid JWT Token Rejected (401) -> PASS")
@@ -132,26 +148,26 @@ def run_tests():
     make_request("/phcs", "POST", headers=headers_admin, body={"name": "Final PHC 2", "code": phc2, "district": "Dist2", "block": "Blk2"})
 
     asha1_u = f"asha1_fin_{ts}"
-    make_request("/auth/register", "POST", body={"name": "ASHA Final One", "username": asha1_u, "password": "Password123", "phcId": phc1})
-    _, r_l1, _ = make_request("/auth/login", "POST", body={"username": asha1_u, "password": "Password123"})
+    make_request("/auth/register", "POST", headers=headers_admin, body={"name": "ASHA Final One", "username": asha1_u, "password": test_user_password, "phcId": phc1})
+    _, r_l1, _ = make_request("/auth/login", "POST", body={"username": asha1_u, "password": test_user_password})
     tokens["ASHA1"] = r_l1.get("token")
     headers_asha1 = {"Authorization": f"Bearer {tokens['ASHA1']}"}
 
     asha2_u = f"asha2_fin_{ts}"
-    make_request("/auth/register", "POST", body={"name": "ASHA Final Two", "username": asha2_u, "password": "Password123", "phcId": phc2})
-    _, r_l2, _ = make_request("/auth/login", "POST", body={"username": asha2_u, "password": "Password123"})
+    make_request("/auth/register", "POST", headers=headers_admin, body={"name": "ASHA Final Two", "username": asha2_u, "password": test_user_password, "phcId": phc2})
+    _, r_l2, _ = make_request("/auth/login", "POST", body={"username": asha2_u, "password": test_user_password})
     tokens["ASHA2"] = r_l2.get("token")
     headers_asha2 = {"Authorization": f"Bearer {tokens['ASHA2']}"}
 
     sup1_u = f"sup1_fin_{ts}"
-    make_request("/users", "POST", headers=headers_admin, body={"name": "Sup Final One", "username": sup1_u, "password": "Password123", "role": "PHC_SUPERVISOR", "phcId": phc1})
-    _, r_l_sup1, _ = make_request("/auth/login", "POST", body={"username": sup1_u, "password": "Password123"})
+    make_request("/users", "POST", headers=headers_admin, body={"name": "Sup Final One", "username": sup1_u, "password": test_user_password, "role": "PHC_SUPERVISOR", "phcId": phc1})
+    _, r_l_sup1, _ = make_request("/auth/login", "POST", body={"username": sup1_u, "password": test_user_password})
     tokens["SUP1"] = r_l_sup1.get("token")
     headers_sup1 = {"Authorization": f"Bearer {tokens['SUP1']}"}
 
     phar1_u = f"phar1_fin_{ts}"
-    make_request("/users", "POST", headers=headers_sup1, body={"name": "Phar Final One", "username": phar1_u, "password": "Password123", "role": "PHARMACIST", "phcId": phc1})
-    _, r_l_phar1, _ = make_request("/auth/login", "POST", body={"username": phar1_u, "password": "Password123"})
+    make_request("/users", "POST", headers=headers_sup1, body={"name": "Phar Final One", "username": phar1_u, "password": test_user_password, "role": "PHARMACIST", "phcId": phc1})
+    _, r_l_phar1, _ = make_request("/auth/login", "POST", body={"username": phar1_u, "password": test_user_password})
     tokens["PHAR1"] = r_l_phar1.get("token")
     headers_phar1 = {"Authorization": f"Bearer {tokens['PHAR1']}"}
 
@@ -339,4 +355,4 @@ def run_tests():
     return failed == 0
 
 if __name__ == "__main__":
-    run_tests()
+    sys.exit(0 if run_tests() else 1)

@@ -49,13 +49,13 @@ ASHA Companion is a Spring Boot microservices backend designed for community hea
 ## 3. Technology Stack
 
 - **Java Version**: OpenJDK 17
-- **Framework**: Spring Boot 3.4.1 / Spring Cloud 2024
-- **Database**: Oracle 11g XE Database (`org.hibernate.community.dialect.OracleLegacyDialect`)
+- **Framework**: Spring Boot 4.1.0 / Spring Cloud 2025.1.2
+- **Database**: Oracle Database (Autonomous Database Always Free is the deployment target; `ojdbc11`, Hibernate `OracleDialect`, legacy 11g XE dialect kept only as a local fallback)
 - **Persistence**: Spring Data JPA / Hibernate (`spring.jpa.hibernate.ddl-auto=update`)
 - **Security**: Spring Security (Stateless), BCrypt Password Encoder, JWT (`jjwt 0.12.6`)
 - **Service Discovery**: Netflix Eureka Client & Server
 - **API Routing**: Spring Cloud Gateway Server MVC
-- **API Documentation**: Springdoc OpenAPI / Swagger UI (`2.8.5`)
+- **API Documentation**: Springdoc OpenAPI / Swagger UI (`3.1.1`, disabled by default; enable only locally)
 
 ---
 
@@ -106,7 +106,7 @@ http://localhost:8081/swagger-ui.html
 ```
 
 ### Authorizing Swagger UI with JWT:
-1. Call `POST /auth/login` with your credentials (e.g., `admin` / `Admin@123`).
+1. Call `POST /auth/login` with your own credentials (the initial admin password comes from the `INITIAL_ADMIN_PASSWORD` environment variable; no default is shipped).
 2. Copy the `token` from the JSON response.
 3. Click the **Authorize** button at the top right of Swagger UI.
 4. Enter your token in the Value box and click **Authorize**.
@@ -137,4 +137,4 @@ FAILED: 0 / 23
 - **AI Health Risk**: `POST /health-risks/evaluate/{patientId}`
 - **Demand Forecast**: `POST /medicine-forecasts/generate`
 - **System Audit Logs**: `GET /audit-logs`
-- **Default Admin Credentials**: `username: admin`, `password: Admin@123`
+- **Initial Admin Account**: username `admin`, password set via the `INITIAL_ADMIN_PASSWORD` environment variable on first startup. Never reuse credentials from Git history.

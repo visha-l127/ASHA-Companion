@@ -2,6 +2,7 @@ package com.ashacompanion.service;
 
 import com.ashacompanion.dto.LoginRequest;
 import com.ashacompanion.dto.LoginResponse;
+import com.ashacompanion.dto.RegisterRequest;
 import com.ashacompanion.dto.UserResponseDTO;
 import com.ashacompanion.entity.User;
 import com.ashacompanion.exception.DuplicateUsernameException;
@@ -10,6 +11,8 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import com.ashacompanion.exception.ResourceNotFoundException;
 import com.ashacompanion.repository.PHCRepository;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -30,23 +33,74 @@ public class AuthService {
         this.phcRepository = phcRepository;
     }
 
-    public User register(User user) {
-        if (userRepository.existsByUsername(user.getUsername())) {
-            throw new DuplicateUsernameException("Username already exists: " + user.getUsername());
+    public User register(RegisterRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Registration request is required");
         }
 
-        // Force role to ASHA to prevent privilege escalation
-        user.setRole("ASHA");
-        user.setStatus("active");
+        String name = request.getName() != null ? request.getName().trim() : "";
+        String username = request.getUsername() != null ? request.getUsername().trim() : "";
+        String password = request.getPassword();
+        String phcId = request.getPhcId() != null ? request.getPhcId().trim() : null;
+        if (phcId != null && phcId.isEmpty()) {
+            phcId = null;
+        }
+        String phone = request.getPhone() != null ? request.getPhone().trim() : null;
+        if (phone != null && phone.isEmpty()) {
+            phone = null;
+        }
+
+        // Phase 3.19: a PHC_SUPERVISOR may only register ASHA workers into
+        // their own PHC (mirrors admin-service UserController scoping).
+        // ADMIN is unrestricted. Anonymous self-registration only reaches
+        // here when ALLOW_PUBLIC_REGISTRATION=true; in that deliberate demo
+        // trade-off the registrant chooses the PHC but the role is still
+        // forced to ASHA below.
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean isSupervisor = auth != null && auth.isAuthenticated()
+                && !"anonymousUser".equals(auth.getName())
+                && auth.getAuthorities().stream()
+                        .anyMatch(a -> "ROLE_PHC_SUPERVISOR".equals(a.getAuthority()));
+        if (isSupervisor) {
+            User caller = userRepository.findByUsername(auth.getName())
+                    .orElseThrow(() -> new AccessDeniedException("Access denied: Supervisor account not found"));
+            if (!"PHC_SUPERVISOR".equals(caller.getRole())) {
+                throw new AccessDeniedException("Access denied: Supervisor account not found");
+            }
+            if (caller.getPhcId() == null || caller.getPhcId().isBlank()) {
+                throw new AccessDeniedException("Access denied: Supervisor is not assigned to a PHC");
+            }
+            if (phcId != null && !phcId.equals(caller.getPhcId())) {
+                throw new AccessDeniedException("Access denied: Cannot register an ASHA worker for another PHC");
+            }
+            phcId = caller.getPhcId();
+        }
+
+        if (name.isEmpty()) {
+            throw new IllegalArgumentException("Name is required");
+        }
+        if (username.isEmpty()) {
+            throw new IllegalArgumentException("Username is required");
+        }
+        if (password == null || password.trim().length() < 6) {
+            throw new IllegalArgumentException("Password must be at least 6 characters long");
+        }
+
+        if (userRepository.existsByUsername(username)) {
+            throw new DuplicateUsernameException("Username already exists: " + username);
+        }
 
         // Validate PHC code if supplied
-        if (user.getPhcId() != null && !user.getPhcId().trim().isEmpty()) {
-            if (!phcRepository.existsByCode(user.getPhcId())) {
-                throw new ResourceNotFoundException("PHC not found with code: " + user.getPhcId());
-            }
+        if (phcId != null && !phcRepository.existsByCode(phcId)) {
+            throw new ResourceNotFoundException("PHC not found with code: " + phcId);
         }
 
-        user.setPassword(passwordEncoder.encode(user.getPassword()));
+        // Force role to ASHA and active status on the backend (never trust client-supplied values)
+        User user = new User(name, username, passwordEncoder.encode(password), "ASHA", phcId);
+        user.setStatus("active");
+        if (phone != null) {
+            user.setPhone(phone);
+        }
         return userRepository.save(user);
     }
 

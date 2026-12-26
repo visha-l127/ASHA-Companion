@@ -94,7 +94,7 @@ ASHA-Companion/
 
 ## 💻 Tech Stack
 
-**Backend:** Java 17 · Spring Boot 3.x · Spring Cloud 2024 · Spring Security (JWT, BCrypt) · Spring Data JPA / Hibernate · Netflix Eureka · Spring Cloud Gateway · Oracle Database (11g/12c/19c XE)
+**Backend:** Java 17 · Spring Boot 4.1.0 · Spring Cloud 2025.1.2 · Spring Security (JWT, BCrypt) · Spring Data JPA / Hibernate · Netflix Eureka · Spring Cloud Gateway · Oracle Database
 
 **Frontend:** React 18 · TypeScript · Vite · Tailwind CSS · Lucide React · Recharts
 
@@ -136,11 +136,11 @@ mvn clean package -DskipTests
 java -jar target/api-gateway-0.0.1-SNAPSHOT.jar   # Port 8081
 ```
 
-**Database configuration:** Each service's `application.properties` reads the Oracle password from an environment variable with a local fallback:
+**Database configuration:** supply credentials through environment variables (see `backend/.env.example`); never commit real values:
 ```properties
-spring.datasource.password=${DB_PASSWORD:ASHA}
+spring.datasource.password=${DB_PASSWORD}
 ```
-Set `DB_PASSWORD` in your own environment for anything beyond local development — do not rely on the fallback outside local testing.
+Set `DB_PASSWORD` (and the other variables in `backend/.env.example`) in your own environment. There is no safe default password.
 
 ### Frontend setup
 ```bash
@@ -154,8 +154,8 @@ Runs on port `3002`, proxying `/api` requests to the gateway at `http://localhos
 
 ## 🚀 Usage
 
-- **Default seed credentials (local testing only):** `admin` / `Admin@123`
-- Once all services are running, open `http://localhost:3002` and log in with the seed credentials above, or register a new user via the appropriate role's provisioning flow.
+- **Initial admin account:** created on first startup from the `INITIAL_ADMIN_PASSWORD` environment variable (minimum 12 characters). No default credentials are shipped; set a fresh value and never reuse one from Git history.
+- Once all services are running, open `http://localhost:3002` and log in as the initial admin using the password you set in `INITIAL_ADMIN_PASSWORD`, or register a new user via the appropriate role's provisioning flow.
 - To run the frontend against the in-memory mock layer instead of the live backend (matching the hosted demo), build with:
 ```bash
   cross-env VITE_DEMO_MODE=true npm run build

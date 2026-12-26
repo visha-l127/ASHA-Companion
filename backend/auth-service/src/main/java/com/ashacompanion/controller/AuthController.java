@@ -2,9 +2,11 @@ package com.ashacompanion.controller;
 
 import com.ashacompanion.dto.LoginRequest;
 import com.ashacompanion.dto.LoginResponse;
+import com.ashacompanion.dto.RegisterRequest;
 import com.ashacompanion.dto.UserResponseDTO;
 import com.ashacompanion.entity.User;
 import com.ashacompanion.service.AuthService;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -22,8 +24,8 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<UserResponseDTO> register(@RequestBody User user) {
-        User savedUser = authService.register(user);
+    public ResponseEntity<UserResponseDTO> register(@Valid @RequestBody RegisterRequest request) {
+        User savedUser = authService.register(request);
         UserResponseDTO response = new UserResponseDTO(savedUser);
         return ResponseEntity.ok(response);
     }

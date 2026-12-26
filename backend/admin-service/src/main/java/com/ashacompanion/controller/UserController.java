@@ -228,15 +228,10 @@ public class UserController {
                 .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
         boolean isSupervisor = auth.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().equals("ROLE_PHC_SUPERVISOR"));
-        boolean isPharmacist = auth.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_PHARMACIST"));
-        boolean isAsha = auth.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_ASHA"));
-
         List<User> users;
         if (isAdmin) {
             users = userRepository.findAll();
-        } else if (isSupervisor || isPharmacist || isAsha) {
+        } else if (isSupervisor) {
             if (currentUser.getPhcId() != null && !currentUser.getPhcId().trim().isEmpty()) {
                 users = userRepository.findByPhcId(currentUser.getPhcId());
             } else {

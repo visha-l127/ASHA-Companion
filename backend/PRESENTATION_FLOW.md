@@ -6,7 +6,7 @@ This document provides a deterministic, step-by-step demonstration sequence to s
 
 ## Pre-Demonstration Checklist
 
-1. **Oracle 11g XE Database**: Running on `localhost:1521/XE`
+1. **Oracle Database**: Running and configured via `backend/.env` (see `backend/.env.example`)
 2. **Discovery Server**: `http://localhost:8761`
 3. **API Gateway**: `http://localhost:8081`
 4. **Auth Service**: `http://localhost:8082`
@@ -28,7 +28,7 @@ This document provides a deterministic, step-by-step demonstration sequence to s
    - Observe `{"status": "UP", "service": "auth-service"}`.
 
 4. **Login as System Administrator**:
-   - Call `POST /auth/login` with `{"username": "admin", "password": "Admin@123"}`.
+   - Call `POST /auth/login` with `{"username": "admin", "password": "<INITIAL_ADMIN_PASSWORD>"}`.
    - Copy the returned JWT token.
    - Authorize Swagger UI with `Bearer <JWT_TOKEN>`.
 

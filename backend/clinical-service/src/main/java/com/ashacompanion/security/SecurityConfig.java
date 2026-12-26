@@ -91,7 +91,6 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/auth/register", "/auth/login").permitAll()
                 .requestMatchers("/auth/change-password").hasAnyRole("ADMIN", "PHC_SUPERVISOR", "ASHA", "PHARMACIST")
                 .requestMatchers("/health", "/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .requestMatchers("/internal/**").hasAuthority("ROLE_INTERNAL_SERVICE")
@@ -175,7 +174,7 @@ public class SecurityConfig {
                 .requestMatchers("/priority-visits", "/priority-visits/**").hasAnyRole("ADMIN", "PHC_SUPERVISOR", "ASHA", "PHARMACIST")
                 
                 // EHR Records endpoints
-                .requestMatchers("/ehr-records", "/ehr-records/**").hasAnyRole("ADMIN", "PHC_SUPERVISOR", "ASHA", "PHARMACIST")
+                .requestMatchers("/ehr-records", "/ehr-records/**").hasAnyRole("ADMIN", "PHC_SUPERVISOR", "ASHA")
 
                 // Phase 11 Risk, Alert & Forecast endpoints
                 .requestMatchers("/health-risks", "/health-risks/**").hasAnyRole("ADMIN", "PHC_SUPERVISOR", "ASHA")

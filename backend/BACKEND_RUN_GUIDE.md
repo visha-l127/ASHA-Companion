@@ -8,7 +8,7 @@ This run guide provides step-by-step instructions to run and present the **ASHA 
 
 - **JDK**: Java 17 (OpenJDK or Oracle JDK)
 - **Build Tool**: Apache Maven (included via `mvnw.cmd` wrapper in each microservice)
-- **Database**: Oracle Database 11g Express Edition (XE) running on `localhost:1521/XE`
+- **Database**: Oracle Database configured via `backend/.env` (see `backend/.env.example`)
 - **IDE**: Visual Studio Code (with Java Extension Pack recommended)
 
 ---
@@ -20,7 +20,7 @@ This run guide provides step-by-step instructions to run and present the **ASHA 
 | **Discovery Server** | `backend/discovery-server` | `8761` | Eureka Service Registration & Discovery |
 | **API Gateway** | `backend/api-gateway` | `8081` | Spring Cloud Gateway (Single Entry Point) |
 | **Auth & Healthcare Service** | `backend/auth-service` | `8082` | Core Business & Authentication Service |
-| **Oracle 11g XE DB** | Localhost Service | `1521` | Database (`jdbc:oracle:thin:@localhost:1521:XE`, Schema: `ASHA`) |
+| **Oracle Database** | External / Local | `<DB_PORT>` | Database (`<SPRING_DATASOURCE_URL>`, Schema: `<SPRING_DATASOURCE_USERNAME>`) |
 
 ---
 
@@ -78,7 +78,7 @@ http://localhost:8081/swagger-ui.html
    ```json
    {
      "username": "admin",
-     "password": "Admin@123"
+     "password": "<INITIAL_ADMIN_PASSWORD>"
    }
    ```
 2. Copy the `token` field from the JSON response.
@@ -92,6 +92,9 @@ http://localhost:8081/swagger-ui.html
 
 To run the complete 33-point end-to-end regression and security verification suite:
 ```powershell
-python "c:\Projects\ASHA Companion\backend\final_backend_verification.py"
+# Set required test credentials in your shell first (never commit real passwords):
+#   $env:ASHA_TEST_ADMIN_PASSWORD = "<ADMIN_PASSWORD>"
+#   $env:ASHA_TEST_USER_PASSWORD  = "<TEST_USER_PASSWORD>"
+python backend/final_backend_verification.py
 ```
 Expected result: **`PASSED: 33 / 33`**

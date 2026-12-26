@@ -1,11 +1,17 @@
 package com.ashacompanion.controller;
 
+import com.ashacompanion.dto.EhrRecordCreateRequestDTO;
+import com.ashacompanion.dto.EhrRecordUpdateRequestDTO;
 import com.ashacompanion.entity.EhrRecord;
 import com.ashacompanion.entity.User;
+import com.ashacompanion.exception.DuplicateEhrRecordException;
+import com.ashacompanion.exception.ResourceNotFoundException;
 import com.ashacompanion.repository.EhrRecordRepository;
 import com.ashacompanion.repository.UserRepository;
 import jakarta.annotation.PostConstruct;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -13,8 +19,11 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
+import java.sql.SQLIntegrityConstraintViolationException;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Set;
 import java.util.List;
-import java.util.Optional;
 
 @RestController
 @RequestMapping("/ehr-records")
@@ -122,6 +131,8 @@ public class EhrRecordController {
         }
     }
 
+    private static final String DUPLICATE_RECORD_MESSAGE = "An EHR record with the specified record ID already exists";
+
     @GetMapping
     public ResponseEntity<List<EhrRecord>> getAllRecords() {
         User currentUser = getCurrentUser();
@@ -132,50 +143,229 @@ public class EhrRecordController {
             records = ehrRecordRepository.findAll();
         } else if ("PHC_SUPERVISOR".equals(role)) {
             String phcId = currentUser.getPhcId();
-            records = (phcId != null) ? ehrRecordRepository.findByPhcId(phcId) : List.of();
-        } else {
+            records = (phcId != null && !phcId.isBlank()) ? ehrRecordRepository.findByPhcId(phcId) : List.of();
+        } else if ("ASHA".equals(role)) {
             records = ehrRecordRepository.findByWorkerId(currentUser.getUsername());
+        } else {
+            throw new AccessDeniedException("Access denied: Insufficient privileges to read EHR records");
         }
 
         return ResponseEntity.ok(records);
     }
 
-    @PostMapping
-    public ResponseEntity<EhrRecord> createRecord(@RequestBody EhrRecord record) {
-        User currentUser = getCurrentUser();
-        if (record.getPhcId() == null) {
-            record.setPhcId(currentUser.getPhcId());
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
         }
-        if (record.getWorkerId() == null) {
-            record.setWorkerId(currentUser.getUsername());
-        }
-        EhrRecord saved = ehrRecordRepository.save(record);
-        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
-    @PutMapping("/{recordId}")
-    public ResponseEntity<EhrRecord> updateRecord(@PathVariable String recordId, @RequestBody EhrRecord updateData) {
+    @PostMapping
+    public ResponseEntity<EhrRecord> createRecord(@Valid @RequestBody EhrRecordCreateRequestDTO request) {
         User currentUser = getCurrentUser();
-        EhrRecord existing = ehrRecordRepository.findByRecordId(recordId)
-                .orElseThrow(() -> new IllegalArgumentException("EhrRecord not found with recordId: " + recordId));
+        String role = currentUser.getRole();
+        boolean isAdmin = "ADMIN".equals(role);
+        boolean isSupervisor = "PHC_SUPERVISOR".equals(role);
+        boolean isAsha = "ASHA".equals(role);
 
-        if ("PHC_SUPERVISOR".equals(currentUser.getRole())) {
-            if (currentUser.getPhcId() == null || !currentUser.getPhcId().equals(existing.getPhcId())) {
-                throw new AccessDeniedException("Access denied: Record belongs to another PHC");
+        if (!isAdmin && !isSupervisor && !isAsha) {
+            throw new AccessDeniedException("Access denied: Insufficient privileges to create EHR record");
+        }
+
+        String requestedPhcId = trimToNull(request.getPhcId());
+        String requestedWorkerId = trimToNull(request.getWorkerId());
+        String resolvedPhcId;
+        String resolvedWorkerId;
+
+        if (isAsha) {
+            if (currentUser.getPhcId() == null || currentUser.getPhcId().isBlank()) {
+                throw new AccessDeniedException("Access denied: ASHA worker is not assigned to a PHC");
+            }
+            if (requestedPhcId != null && !requestedPhcId.equals(currentUser.getPhcId())) {
+                throw new AccessDeniedException("Access denied: Cannot create EHR record for another PHC");
+            }
+            if (requestedWorkerId != null && !requestedWorkerId.equals(currentUser.getUsername())) {
+                throw new AccessDeniedException("Access denied: Cannot create EHR record for another ASHA worker");
+            }
+            resolvedPhcId = currentUser.getPhcId();
+            resolvedWorkerId = currentUser.getUsername();
+        } else if (isSupervisor) {
+            if (currentUser.getPhcId() == null || currentUser.getPhcId().isBlank()) {
+                throw new AccessDeniedException("Access denied: Supervisor is not assigned to a PHC");
+            }
+            if (requestedPhcId != null && !requestedPhcId.equals(currentUser.getPhcId())) {
+                throw new AccessDeniedException("Access denied: Cannot create EHR record for another PHC");
+            }
+            resolvedPhcId = currentUser.getPhcId();
+            resolvedWorkerId = requestedWorkerId;
+        } else {
+            resolvedPhcId = (requestedPhcId != null) ? requestedPhcId : currentUser.getPhcId();
+            resolvedWorkerId = requestedWorkerId;
+        }
+
+        if (!isAsha) {
+            // Phase 3.19: supervisor/admin creation must name a real ASHA
+            // worker in the record's PHC. Previously any string was stored,
+            // and omitting workerId silently assigned the record to the
+            // supervisor/admin, invisible to ASHA workers.
+            if (resolvedWorkerId == null) {
+                throw new IllegalArgumentException("workerId is required when a supervisor or admin creates an EHR record");
+            }
+            User worker = userRepository.findByUsername(resolvedWorkerId)
+                    .orElseThrow(() -> new IllegalArgumentException("workerId must reference an existing ASHA worker in the record PHC"));
+            if (!"ASHA".equals(worker.getRole())) {
+                throw new IllegalArgumentException("workerId must reference an existing ASHA worker in the record PHC");
+            }
+            if (resolvedPhcId == null || resolvedPhcId.isBlank()) {
+                resolvedPhcId = worker.getPhcId();
+            }
+            if (resolvedPhcId == null || !resolvedPhcId.equals(worker.getPhcId())) {
+                throw new IllegalArgumentException("workerId must reference an existing ASHA worker in the record PHC");
             }
         }
 
-        if (updateData.getVerificationStatus() != null) {
-            existing.setVerificationStatus(updateData.getVerificationStatus());
+        String normalizedRecordId = request.getRecordId().trim();
+        if (ehrRecordRepository.findByRecordId(normalizedRecordId).isPresent()) {
+            throw new DuplicateEhrRecordException(DUPLICATE_RECORD_MESSAGE);
         }
-        if (updateData.getVerifiedBy() != null) {
-            existing.setVerifiedBy(updateData.getVerifiedBy());
+
+        String status = trimToNull(request.getStatus());
+        if (status != null && !Set.of("synced", "pending", "failed").contains(status)) {
+            throw new IllegalArgumentException("Status must be one of: synced, pending, failed");
         }
-        if (updateData.getVerifiedAt() != null) {
-            existing.setVerifiedAt(updateData.getVerifiedAt());
+
+        EhrRecord record = new EhrRecord();
+        record.setRecordId(normalizedRecordId);
+        record.setPatientName(request.getPatientName().trim());
+        record.setPatientAge(request.getPatientAge());
+        record.setPatientGender(request.getPatientGender());
+        record.setVillage(request.getVillage());
+        record.setStatus(status != null ? status : "synced");
+        record.setLastUpdated(request.getLastUpdated());
+        record.setDiagnosis(request.getDiagnosis());
+        record.setTreatment(request.getTreatment());
+        record.setWorkerId(resolvedWorkerId);
+        record.setType(request.getType());
+        record.setPhcFacility(request.getPhcFacility());
+        record.setAshaName(request.getAshaName());
+        record.setPhcId(resolvedPhcId);
+
+        // Server-controlled verification defaults (never accept client values on creation)
+        record.setVerificationStatus("pending");
+        record.setVerifiedBy(null);
+        record.setVerifiedAt(null);
+        record.setCorrectionNote(null);
+
+        try {
+            EhrRecord saved = ehrRecordRepository.save(record);
+            return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+        } catch (DataIntegrityViolationException ex) {
+            if (isDuplicateRecordViolation(normalizedRecordId, ex)) {
+                throw new DuplicateEhrRecordException(DUPLICATE_RECORD_MESSAGE);
+            }
+            throw ex;
         }
-        if (updateData.getCorrectionNote() != null) {
-            existing.setCorrectionNote(updateData.getCorrectionNote());
+    }
+
+    private boolean isDuplicateRecordViolation(String recordId, DataIntegrityViolationException ex) {
+        Throwable cause = ex;
+        while (cause != null) {
+            if (cause instanceof SQLIntegrityConstraintViolationException sqlEx && sqlEx.getErrorCode() == 1) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        try {
+            return ehrRecordRepository.findByRecordId(recordId).isPresent();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private static final Set<String> ALLOWED_VERIFICATION_STATUSES =
+            Set.of("pending", "verified", "correction_requested");
+    private static final Set<String> ALLOWED_RECORD_STATUSES =
+            Set.of("synced", "pending", "failed");
+    private static final DateTimeFormatter VERIFIED_AT_FORMAT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    // Phase 3.19: PUT returns the same 404 for "does not exist" and for
+    // "exists but not yours", so record IDs cannot be probed via 403 vs 404.
+    private static ResourceNotFoundException recordNotFound() {
+        return new ResourceNotFoundException("EHR record not found");
+    }
+
+    @PutMapping("/{recordId}")
+    public ResponseEntity<EhrRecord> updateRecord(@PathVariable String recordId,
+                                                  @Valid @RequestBody EhrRecordUpdateRequestDTO updateData) {
+        User currentUser = getCurrentUser();
+        EhrRecord existing = ehrRecordRepository.findByRecordId(recordId)
+                .orElseThrow(EhrRecordController::recordNotFound);
+
+        String role = currentUser.getRole();
+        boolean isAdmin = "ADMIN".equals(role);
+        boolean isSupervisor = "PHC_SUPERVISOR".equals(role);
+        boolean isAsha = "ASHA".equals(role);
+
+        boolean touchesVerificationFields =
+                updateData.getVerificationStatus() != null
+                || updateData.getVerifiedBy() != null
+                || updateData.getVerifiedAt() != null
+                || updateData.getCorrectionNote() != null;
+
+        if (!isAdmin && !isSupervisor) {
+            if (touchesVerificationFields || !isAsha
+                    || existing.getWorkerId() == null
+                    || !existing.getWorkerId().equals(currentUser.getUsername())) {
+                throw recordNotFound();
+            }
+        }
+
+        if (isSupervisor) {
+            if (currentUser.getPhcId() == null || !currentUser.getPhcId().equals(existing.getPhcId())) {
+                throw recordNotFound();
+            }
+        }
+
+        if (updateData.getVerificationStatus() != null
+                && !ALLOWED_VERIFICATION_STATUSES.contains(updateData.getVerificationStatus())) {
+            throw new IllegalArgumentException(
+                    "Verification status must be one of: pending, verified, correction_requested");
+        }
+        if (updateData.getStatus() != null
+                && !ALLOWED_RECORD_STATUSES.contains(updateData.getStatus())) {
+            throw new IllegalArgumentException("Status must be one of: synced, pending, failed");
+        }
+
+        if ((isAdmin || isSupervisor) && touchesVerificationFields) {
+            if (updateData.getVerificationStatus() != null) {
+                existing.setVerificationStatus(updateData.getVerificationStatus());
+            }
+            if (updateData.getCorrectionNote() != null) {
+                existing.setCorrectionNote(updateData.getCorrectionNote());
+            }
+            // Phase 3.19: verifier identity and time are server-derived.
+            // Client-supplied verifiedBy/verifiedAt are ignored, so a
+            // supervisor cannot record verification by someone else or
+            // backdate it. Format matches the existing frontend display.
+            String verifierName = (currentUser.getName() != null && !currentUser.getName().isBlank())
+                    ? currentUser.getName() : currentUser.getUsername();
+            existing.setVerifiedBy(verifierName);
+            existing.setVerifiedAt(LocalDateTime.now().format(VERIFIED_AT_FORMAT));
+        }
+
+        if (updateData.getDiagnosis() != null) {
+            existing.setDiagnosis(updateData.getDiagnosis());
+        }
+        if (updateData.getTreatment() != null) {
+            existing.setTreatment(updateData.getTreatment());
+        }
+        if (updateData.getStatus() != null) {
+            existing.setStatus(updateData.getStatus());
+        }
+        if (updateData.getLastUpdated() != null) {
+            existing.setLastUpdated(updateData.getLastUpdated());
         }
 
         EhrRecord saved = ehrRecordRepository.save(existing);

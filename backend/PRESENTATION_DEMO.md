@@ -26,7 +26,7 @@ This document outlines a deterministic, step-by-step 15-minute presentation scri
 ## 3. Role-Based Access Control & User Creation (3 Mins)
 
 1. **Admin Login**:
-   - `POST /auth/login` (`admin` / `Admin@123`). Copy JWT token and authorize Swagger UI.
+   - `POST /auth/login` as `admin` using the password from your `INITIAL_ADMIN_PASSWORD` environment variable (no default credentials are shipped). Copy JWT token and authorize Swagger UI.
 2. **PHC & User Provisioning**:
    - Create PHC: `POST /phcs` (`code: PHC_DEMO_01`).
    - Provision PHC Supervisor: `POST /users` (`role: PHC_SUPERVISOR`).

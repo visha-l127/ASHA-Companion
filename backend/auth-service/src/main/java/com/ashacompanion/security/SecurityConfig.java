@@ -29,6 +29,9 @@ public class SecurityConfig {
     @Value("${cors.allowed-origins:}")
     private String allowedOriginsProperty;
 
+    @Value("${app.security.allow-public-registration:false}")
+    private boolean allowPublicRegistration;
+
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
                           InternalServiceAuthFilter internalServiceAuthFilter) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
@@ -90,8 +93,14 @@ public class SecurityConfig {
         http
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/auth/register", "/auth/login").permitAll()
+            .authorizeHttpRequests(auth -> {
+                auth.requestMatchers("/auth/login").permitAll();
+                if (allowPublicRegistration) {
+                    auth.requestMatchers(HttpMethod.POST, "/auth/register").permitAll();
+                } else {
+                    auth.requestMatchers(HttpMethod.POST, "/auth/register").hasAnyRole("ADMIN", "PHC_SUPERVISOR");
+                }
+                auth
                 .requestMatchers("/auth/change-password").hasAnyRole("ADMIN", "PHC_SUPERVISOR", "ASHA", "PHARMACIST")
                 .requestMatchers("/health", "/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .requestMatchers("/internal/**").hasAuthority("ROLE_INTERNAL_SERVICE")
@@ -182,8 +191,8 @@ public class SecurityConfig {
                 .requestMatchers("/ai/dashboard/summary").hasAnyRole("ADMIN", "PHC_SUPERVISOR", "ASHA", "PHARMACIST")
                 .requestMatchers("/ai", "/ai/**").hasAnyRole("ADMIN", "PHC_SUPERVISOR", "ASHA", "PHARMACIST")
 
-                .anyRequest().authenticated()
-            )
+                .anyRequest().authenticated();
+            })
             .exceptionHandling(exceptions -> exceptions
                 .authenticationEntryPoint((request, response, authException) -> {
                     response.setContentType("application/json");
