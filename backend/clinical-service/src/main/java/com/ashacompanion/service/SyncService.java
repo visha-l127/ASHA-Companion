@@ -87,17 +87,31 @@ public class SyncService {
     public SyncOperationResponseDTO processSingleOperation(SyncOperationRequestDTO request) {
         User currentUser = getCurrentUser();
 
-        // 1. Idempotency Check
+        // 1. Idempotency Check (Phase 3.20: scoped to the caller).
+        // Only the user who originally submitted an operationId may see
+        // its entity details; anyone else gets a generic DUPLICATE with
+        // no entity id/type of the prior operation leaked.
         Optional<SyncOperation> existingOpOpt = syncOperationRepository.findByOperationId(request.getOperationId());
         if (existingOpOpt.isPresent()) {
             SyncOperation existing = existingOpOpt.get();
+            if (currentUser.getId() != null && currentUser.getId().equals(existing.getUserId())) {
+                return new SyncOperationResponseDTO(
+                        existing.getOperationId(),
+                        existing.getEntityType(),
+                        existing.getEntityId(),
+                        existing.getOperationType(),
+                        "DUPLICATE",
+                        existing.getConflictType(),
+                        "Duplicate operationId: previously processed"
+                );
+            }
             return new SyncOperationResponseDTO(
-                    existing.getOperationId(),
-                    existing.getEntityType(),
-                    existing.getEntityId(),
-                    existing.getOperationType(),
+                    request.getOperationId(),
+                    request.getEntityType() != null ? request.getEntityType().toUpperCase() : null,
+                    null,
+                    request.getOperationType() != null ? request.getOperationType().toUpperCase() : null,
                     "DUPLICATE",
-                    existing.getConflictType(),
+                    null,
                     "Duplicate operationId: previously processed"
             );
         }
@@ -122,6 +136,11 @@ public class SyncService {
                         PatientResponseDTO pRes = patientService.createPatient(pReq);
                         createdEntityId = String.valueOf(pRes.getId());
                     } else if ("UPDATE".equals(operationType)) {
+                        if (!"ASHA".equals(currentUser.getRole())) {
+                            status = "FAILED";
+                            message = "Access denied: Only ASHA workers can sync clinical records";
+                            break;
+                        }
                         Long pId = Long.parseLong(request.getEntityId());
                         Patient existingPatient = patientRepository.findById(pId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Patient not found with ID: " + pId));
@@ -150,6 +169,12 @@ public class SyncService {
                     break;
 
                 case "PREGNANCY":
+                    // Phase 3.20: clinical Sync writes are ASHA-only.
+                    if (!"ASHA".equals(currentUser.getRole())) {
+                        status = "FAILED";
+                        message = "Access denied: Only ASHA workers can sync clinical records";
+                        break;
+                    }
                     if ("CREATE".equals(operationType)) {
                         PregnancyRequestDTO prReq = objectMapper.convertValue(request.getPayload(), PregnancyRequestDTO.class);
                         Patient patient = patientRepository.findById(prReq.getPatientId())
@@ -189,6 +214,12 @@ public class SyncService {
                     break;
 
                 case "ANTENATAL_VISIT":
+                    // Phase 3.20: clinical Sync writes are ASHA-only.
+                    if (!"ASHA".equals(currentUser.getRole())) {
+                        status = "FAILED";
+                        message = "Access denied: Only ASHA workers can sync clinical records";
+                        break;
+                    }
                     if ("CREATE".equals(operationType)) {
                         Long pregId = Long.parseLong(request.getEntityId());
                         Pregnancy preg = pregnancyRepository.findById(pregId)
@@ -207,6 +238,12 @@ public class SyncService {
                     break;
 
                 case "IMMUNIZATION":
+                    // Phase 3.20: clinical Sync writes are ASHA-only.
+                    if (!"ASHA".equals(currentUser.getRole())) {
+                        status = "FAILED";
+                        message = "Access denied: Only ASHA workers can sync clinical records";
+                        break;
+                    }
                     if ("CREATE".equals(operationType)) {
                         ImmunizationRequestDTO iReq = objectMapper.convertValue(request.getPayload(), ImmunizationRequestDTO.class);
                         Patient patient = patientRepository.findById(iReq.getPatientId())
@@ -224,6 +261,12 @@ public class SyncService {
                     break;
 
                 case "NUTRITION_RECORD":
+                    // Phase 3.20: clinical Sync writes are ASHA-only.
+                    if (!"ASHA".equals(currentUser.getRole())) {
+                        status = "FAILED";
+                        message = "Access denied: Only ASHA workers can sync clinical records";
+                        break;
+                    }
                     if ("CREATE".equals(operationType)) {
                         NutritionRecordRequestDTO nReq = objectMapper.convertValue(request.getPayload(), NutritionRecordRequestDTO.class);
                         Patient patient = patientRepository.findById(nReq.getPatientId())
@@ -248,9 +291,29 @@ public class SyncService {
                             break;
                         }
                         
+                        // Phase 3.20: a pharmacist may only receive stock
+                        // into their own PHC. Reject a mismatched payload
+                        // phcId; force the caller's PHC when omitted.
+                        Object medicinePayload = request.getPayload();
+                        if ("PHARMACIST".equals(currentUser.getRole())) {
+                            @SuppressWarnings("unchecked")
+                            Map<String, Object> payloadMap = objectMapper.convertValue(
+                                    request.getPayload(), Map.class);
+                            Object payloadPhcId = payloadMap != null ? payloadMap.get("phcId") : null;
+                            if (currentUser.getPhcId() == null
+                                    || (payloadPhcId != null
+                                        && !currentUser.getPhcId().equals(String.valueOf(payloadPhcId)))) {
+                                status = "FAILED";
+                                message = "Access denied: Medicine transaction belongs to another PHC";
+                                break;
+                            }
+                            Map<String, Object> scopedPayload = payloadMap != null ? new HashMap<>(payloadMap) : new HashMap<>();
+                            scopedPayload.put("phcId", currentUser.getPhcId());
+                            medicinePayload = scopedPayload;
+                        }
                         Map<?, ?> mRes = restTemplate.postForObject(
                                 "http://PHARMACY-SERVICE/internal/sync/receive-stock",
-                                request.getPayload(),
+                                medicinePayload,
                                 Map.class
                         );
                         createdEntityId = mRes != null ? String.valueOf(mRes.get("id")) : null;

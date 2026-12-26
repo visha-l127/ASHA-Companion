@@ -171,7 +171,7 @@ public class SecurityConfig {
                 .requestMatchers("/sync", "/sync/**").hasAnyRole("ADMIN", "PHC_SUPERVISOR", "ASHA", "PHARMACIST")
 
                 // Priority Visits endpoints
-                .requestMatchers("/priority-visits", "/priority-visits/**").hasAnyRole("ADMIN", "PHC_SUPERVISOR", "ASHA", "PHARMACIST")
+                .requestMatchers("/priority-visits", "/priority-visits/**").hasAnyRole("ADMIN", "PHC_SUPERVISOR", "ASHA")
                 
                 // EHR Records endpoints
                 .requestMatchers("/ehr-records", "/ehr-records/**").hasAnyRole("ADMIN", "PHC_SUPERVISOR", "ASHA")

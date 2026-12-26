@@ -1,7 +1,10 @@
 package com.ashacompanion.controller;
 
+import com.ashacompanion.dto.PriorityVisitCreateRequestDTO;
+import com.ashacompanion.dto.PriorityVisitUpdateRequestDTO;
 import com.ashacompanion.entity.PriorityVisit;
 import com.ashacompanion.service.PriorityVisitService;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,34 +25,27 @@ public class PriorityVisitController {
 
     @GetMapping("/{id}")
     public ResponseEntity<PriorityVisit> getPriorityVisitById(@PathVariable Long id) {
-        return priorityVisitService.getPriorityVisitById(id)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
+        return ResponseEntity.ok(priorityVisitService.getPriorityVisitById(id));
     }
 
     @PostMapping
-    public ResponseEntity<PriorityVisit> createPriorityVisit(@RequestBody PriorityVisit visit) {
-        PriorityVisit created = priorityVisitService.createPriorityVisit(visit);
+    public ResponseEntity<PriorityVisit> createPriorityVisit(
+            @Valid @RequestBody PriorityVisitCreateRequestDTO request) {
+        PriorityVisit created = priorityVisitService.createPriorityVisit(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<PriorityVisit> updatePriorityVisit(@PathVariable Long id, @RequestBody PriorityVisit visitDetails) {
-        try {
-            PriorityVisit updated = priorityVisitService.updatePriorityVisit(id, visitDetails);
-            return ResponseEntity.ok(updated);
-        } catch (RuntimeException e) {
-            return ResponseEntity.notFound().build();
-        }
+    public ResponseEntity<PriorityVisit> updatePriorityVisit(
+            @PathVariable Long id,
+            @Valid @RequestBody PriorityVisitUpdateRequestDTO request) {
+        PriorityVisit updated = priorityVisitService.updatePriorityVisit(id, request);
+        return ResponseEntity.ok(updated);
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deletePriorityVisit(@PathVariable Long id) {
-        try {
-            priorityVisitService.deletePriorityVisit(id);
-            return ResponseEntity.noContent().build();
-        } catch (Exception e) {
-            return ResponseEntity.notFound().build();
-        }
+        priorityVisitService.deletePriorityVisit(id);
+        return ResponseEntity.noContent().build();
     }
 }
