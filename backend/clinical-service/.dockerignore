@@ -1,0 +1,23 @@
+# Build-context exclusions for this service (context = this directory).
+# Never let local build output, env files, wallets, keys or logs into an image.
+target/
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+wallet/
+**/wallet/
+*.sso
+*.jks
+*.p12
+*.pem
+*.key
+*.log
+logs/
+.git/
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

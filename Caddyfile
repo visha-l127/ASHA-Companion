@@ -1,0 +1,86 @@
+# ASHA Companion - Caddy reverse proxy (Phase 3.22)
+#
+# The site address comes from the API_DOMAIN environment variable (set in the
+# server-side .env, injected by docker-compose.yml, which fails fast if it is
+# missing). With a real public DNS name pointing at the VM and ports 80/443
+# reachable, Caddy obtains and renews a Let's Encrypt certificate
+# automatically. See DEPLOYMENT.md before first use (DNS, OCI security list,
+# staging/rate-limit notes).
+#
+# Only the API gateway is proxied. Eureka (8761) and the domain services
+# (8082-8086) have no route here and no published ports in compose, so they
+# stay reachable only from inside the Docker network.
+
+{
+	# Optional but recommended: uncomment and set a real address so Let's
+	# Encrypt can send expiry/problem notices. (Hard-coding an address here
+	# is fine - it is not a secret - or use {$ACME_EMAIL} and add ACME_EMAIL
+	# to the caddy service environment in docker-compose.yml.)
+	# email you@example.com
+
+	servers {
+		timeouts {
+			read_body 30s
+			read_header 10s
+			write 120s
+			idle 2m
+		}
+	}
+}
+
+{$API_DOMAIN} {
+	encode gzip zstd
+
+	# The API is JSON-only; 10 MB is generous headroom for sync payloads
+	# while still bounding abuse. Raise deliberately if a real payload
+	# ever approaches this.
+	request_body {
+		max_size 10MB
+	}
+
+	header {
+		# HSTS: only meaningful over HTTPS, which is the only way this site
+		# is served. No preload (that is a one-way commitment). Drop
+		# includeSubDomains if API_DOMAIN ever shares a parent domain with
+		# subdomains that cannot do HTTPS.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		# Do not advertise the proxy software/version.
+		-Server
+	}
+
+	# Defence in depth: actuator, Swagger UI and OpenAPI docs must never be
+	# public, even if a service is later misconfigured (SPRINGDOC_ENABLED is
+	# hard-coded false in compose and the gateway actuator exposure is
+	# minimised to health, but the gateway still has /swagger-ui/** and
+	# /v3/api-docs/** routes to auth-service). Internal health checks use
+	# the Docker network directly and are unaffected.
+	@blocked path /actuator/* /swagger-ui/* /swagger-ui.html /v3/api-docs/*
+	handle @blocked {
+		respond "Not found" 404
+	}
+
+	handle {
+		reverse_proxy api-gateway:8081 {
+			# Preserve the original client IP / scheme for gateway logging
+			# and any future rate limiting. Caddy sets X-Forwarded-For and
+			# X-Forwarded-Proto by default; these are explicit for clarity.
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			transport http {
+				dial_timeout 5s
+				# AI/forecast endpoints can be slow on a small ARM VM; 120s
+				# avoids cutting them off while still bounding a hung
+				# upstream. Tune after observing real latencies.
+				response_header_timeout 120s
+			}
+		}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

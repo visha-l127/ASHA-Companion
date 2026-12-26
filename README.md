@@ -163,6 +163,10 @@ Runs on port `3002`, proxying `/api` requests to the gateway at `http://localhos
 
 ---
 
+## 🚀 Deployment (Docker + HTTPS)
+
+Backend deployment packaging (multi-stage Dockerfiles for all 7 services, `docker-compose.yml` with Caddy HTTPS in front of the API gateway, private Eureka/services) is documented in [DEPLOYMENT.md](DEPLOYMENT.md). Start there before deploying; it covers environment variables, credential rotation, schema provisioning, and health verification.
+
 ## 🧪 Testing & Verification
 
 | Suite | Result |
