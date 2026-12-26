@@ -39,6 +39,9 @@ public class AuthServiceApplication {
                         null
                 );
                 admin.setStatus("active");
+                // The bootstrap password came from the environment; force a
+                // change at first login (Phase 3.23).
+                admin.setMustChangePassword(true);
                 userRepository.save(admin);
                 System.out.println("Initial admin user created from environment configuration.");
             }

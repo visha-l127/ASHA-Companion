@@ -45,6 +45,13 @@ public class User {
     @Column(name = "location")
     private String location;
 
+    // Phase 3.23: true when the account was created/reset with a temporary
+    // password (or is the initial admin) and must set a new password before
+    // using the API. Nullable so existing rows read as false; the column is
+    // added by the one-service provisioning update (see DEPLOYMENT.md).
+    @Column(name = "must_change_password")
+    private Boolean mustChangePassword;
+
     public User() {
     }
 
@@ -127,5 +134,13 @@ public class User {
 
     public void setLocation(String location) {
         this.location = location;
+    }
+
+    public boolean isMustChangePassword() {
+        return Boolean.TRUE.equals(mustChangePassword);
+    }
+
+    public void setMustChangePassword(boolean mustChangePassword) {
+        this.mustChangePassword = mustChangePassword;
     }
 }

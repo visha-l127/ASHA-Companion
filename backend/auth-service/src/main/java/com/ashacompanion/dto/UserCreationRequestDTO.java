@@ -2,6 +2,7 @@ package com.ashacompanion.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 public class UserCreationRequestDTO {
 
@@ -12,6 +13,7 @@ public class UserCreationRequestDTO {
     private String username;
 
     @NotBlank(message = "Password is required")
+    @Size(min = 12, max = 72, message = "Password must be between 12 and 72 characters long")
     private String password;
 
     @NotBlank(message = "Role is required")

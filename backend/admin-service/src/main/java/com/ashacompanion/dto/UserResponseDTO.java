@@ -8,6 +8,7 @@ public class UserResponseDTO {
     private String username;
     private String role;
     private String phcId;
+    private boolean mustChangePassword;
     private String status;
     private String phone;
     private String location;
@@ -42,6 +43,7 @@ public class UserResponseDTO {
             this.username = user.getUsername();
             this.role = user.getRole();
             this.phcId = user.getPhcId();
+            this.mustChangePassword = user.isMustChangePassword();
             this.status = user.getStatus() != null ? user.getStatus() : "active";
             this.phone = user.getPhone();
             this.location = user.getLocation();
@@ -110,5 +112,13 @@ public class UserResponseDTO {
 
     public void setLocation(String location) {
         this.location = location;
+    }
+
+    public boolean isMustChangePassword() {
+        return mustChangePassword;
+    }
+
+    public void setMustChangePassword(boolean mustChangePassword) {
+        this.mustChangePassword = mustChangePassword;
     }
 }

@@ -19,7 +19,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 
 // Password criteria checking helpers
-const checkLength = (p) => p.length >= 8;
+const checkLength = (p) => p.length >= 12;
 const checkUpper = (p) => /[A-Z]/.test(p);
 const checkLower = (p) => /[a-z]/.test(p);
 const checkNumber = (p) => /[0-9]/.test(p);
@@ -302,7 +302,7 @@ export default function CreatePassword() {
               <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
                 <div className="flex items-center gap-1.5">
                   {hasLength ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 text-slate-300 shrink-0" />}
-                  <span className={hasLength ? 'text-emerald-700 font-bold' : 'text-slate-500'}>8+ Characters</span>
+                  <span className={hasLength ? 'text-emerald-700 font-bold' : 'text-slate-500'}>12+ Characters</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   {hasUpper ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 text-slate-300 shrink-0" />}

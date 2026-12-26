@@ -199,8 +199,12 @@ export const AuthProvider = ({ children }) => {
         if (backendRes && backendRes.token) {
           const userRole = mapBackendRole(backendRes.user.role);
 
-          let mustChange = false;
-          if (import.meta.env.VITE_DEMO_MODE === 'true') {
+          // Phase 3.23: the backend flag is authoritative in live mode.
+          // The demo-mode local directory is only a fallback for demo
+          // sessions where the backend response carries no flag.
+          let mustChange = !!backendRes.user.mustChangePassword;
+          if (backendRes.user.mustChangePassword === undefined
+              && import.meta.env.VITE_DEMO_MODE === 'true') {
             const helper = await loadDemoHelper();
             const allLocalUsers = helper ? helper.getAdminUsers() : [];
             const matchedLocal = allLocalUsers.find(
@@ -345,8 +349,16 @@ export const AuthProvider = ({ children }) => {
 
     try {
       // Sync new password to Spring Boot backend Oracle DB via authApi.changePassword
+      let backendFreshToken = null;
       try {
-        await authApi.changePassword({ oldPassword, newPassword });
+        const changeRes = await authApi.changePassword({ oldPassword, newPassword });
+        // Phase 3.23: the old token may still carry mustChangePassword=true,
+        // which every backend service enforces. The change-password response
+        // carries a fresh token without that claim; it must replace the
+        // stored one or the user stays locked to the password screen.
+        if (changeRes && changeRes.token) {
+          backendFreshToken = changeRes.token;
+        }
       } catch (backendErr) {
         console.error('Backend password update error:', backendErr);
         throw new Error(backendErr?.message || 'Failed to update password on server.');
@@ -357,7 +369,7 @@ export const AuthProvider = ({ children }) => {
         mustChangePassword: false,
       };
 
-      let newToken = token;
+      let newToken = backendFreshToken || token;
       // Only update local demo user directory and mint a local demo token when running in Demo Mode
       if (import.meta.env.VITE_DEMO_MODE === 'true') {
         const demo = await loadDemoAuthDeps();

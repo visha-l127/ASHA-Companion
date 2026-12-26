@@ -83,11 +83,21 @@ class RegistrationSecurityTests {
         }
 
         @Bean
+        LoginAttemptLimiter loginAttemptLimiter() {
+            // Generous limits: throttling itself is covered by
+            // AuthHardeningTests; registration tests must not trip it.
+            return new LoginAttemptLimiter(1000, java.time.Duration.ofMinutes(15),
+                    java.time.Clock.systemUTC());
+        }
+
+        @Bean
         AuthService authService(UserRepository userRepository,
                                 BCryptPasswordEncoder passwordEncoder,
                                 JwtService jwtService,
-                                PHCRepository phcRepository) {
-            return new AuthService(userRepository, passwordEncoder, jwtService, phcRepository);
+                                PHCRepository phcRepository,
+                                LoginAttemptLimiter loginAttemptLimiter) {
+            return new AuthService(userRepository, passwordEncoder, jwtService, phcRepository,
+                    loginAttemptLimiter);
         }
     }
 
@@ -148,7 +158,7 @@ class RegistrationSecurityTests {
 
         mvc.perform(post("/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Field Worker\",\"username\":\"fw_01\",\"password\":\"Str0ngPass!\",\"phcId\":\"PHC_01\"}"))
+                        .content("{\"name\":\"Field Worker\",\"username\":\"fw_01\",\"password\":\"Str0ngPass!x\",\"phcId\":\"PHC_01\"}"))
                 .andExpect(status().isUnauthorized());
 
         verify(userRepository, never()).save(any(User.class));
@@ -160,7 +170,7 @@ class RegistrationSecurityTests {
 
         mvc.perform(post("/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Field Worker\",\"username\":\"fw_02\",\"password\":\"Str0ngPass!\",\"phcId\":\"PHC_01\",\"role\":\"ADMIN\",\"status\":\"inactive\",\"id\":999}"))
+                        .content("{\"name\":\"Field Worker\",\"username\":\"fw_02\",\"password\":\"Str0ngPass!x\",\"phcId\":\"PHC_01\",\"role\":\"ADMIN\",\"status\":\"inactive\",\"id\":999}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("ASHA"))
                 .andExpect(jsonPath("$.username").value("fw_02"));
@@ -170,7 +180,7 @@ class RegistrationSecurityTests {
         assertEquals("ASHA", captor.getValue().getRole());
         assertEquals("active", captor.getValue().getStatus());
         assertEquals(42L, captor.getValue().getId());
-        assertNotEquals("Str0ngPass!", captor.getValue().getPassword());
+        assertNotEquals("Str0ngPass!x", captor.getValue().getPassword());
     }
 
     @Test
@@ -179,7 +189,7 @@ class RegistrationSecurityTests {
 
         mvc.perform(post("/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Attempt Sup\",\"username\":\"sup_try\",\"password\":\"Str0ngPass!\",\"role\":\"PHC_SUPERVISOR\",\"phcId\":\"PHC_01\"}"))
+                        .content("{\"name\":\"Attempt Sup\",\"username\":\"sup_try\",\"password\":\"Str0ngPass!x\",\"role\":\"PHC_SUPERVISOR\",\"phcId\":\"PHC_01\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("ASHA"));
 
@@ -196,7 +206,7 @@ class RegistrationSecurityTests {
         mvc.perform(post("/auth/register")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"New ASHA\",\"username\":\"asha_by_admin\",\"password\":\"Str0ngPass!\",\"phcId\":\"PHC_01\",\"role\":\"ADMIN\"}"))
+                        .content("{\"name\":\"New ASHA\",\"username\":\"asha_by_admin\",\"password\":\"Str0ngPass!x\",\"phcId\":\"PHC_01\",\"role\":\"ADMIN\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("ASHA"))
                 .andExpect(jsonPath("$.username").value("asha_by_admin"));
@@ -214,7 +224,7 @@ class RegistrationSecurityTests {
         mvc.perform(post("/auth/register")
                         .header("Authorization", "Bearer " + supToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"New ASHA\",\"username\":\"asha_by_sup\",\"password\":\"Str0ngPass!\",\"phcId\":\"PHC_01\"}"))
+                        .content("{\"name\":\"New ASHA\",\"username\":\"asha_by_sup\",\"password\":\"Str0ngPass!x\",\"phcId\":\"PHC_01\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("ASHA"))
                 .andExpect(jsonPath("$.username").value("asha_by_sup"));
@@ -226,7 +236,7 @@ class RegistrationSecurityTests {
         String ashaToken = tokenFor("asha_user", "ASHA");
         String pharToken = tokenFor("phar_user", "PHARMACIST");
 
-        String payload = "{\"name\":\"Blocked User\",\"username\":\"blocked_01\",\"password\":\"Str0ngPass!\",\"phcId\":\"PHC_01\"}";
+        String payload = "{\"name\":\"Blocked User\",\"username\":\"blocked_01\",\"password\":\"Str0ngPass!x\",\"phcId\":\"PHC_01\"}";
 
         mvc.perform(post("/auth/register")
                         .header("Authorization", "Bearer " + ashaToken)
@@ -268,7 +278,7 @@ class RegistrationSecurityTests {
         mvc.perform(post("/auth/register")
                         .header("Authorization", "Bearer " + supToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Cross PHC\",\"username\":\"asha_cross\",\"password\":\"Str0ngPass!\",\"phcId\":\"PHC_02\"}"))
+                        .content("{\"name\":\"Cross PHC\",\"username\":\"asha_cross\",\"password\":\"Str0ngPass!x\",\"phcId\":\"PHC_02\"}"))
                 .andExpect(status().isForbidden());
 
         verify(userRepository, never()).save(any(User.class));
@@ -282,7 +292,7 @@ class RegistrationSecurityTests {
         mvc.perform(post("/auth/register")
                         .header("Authorization", "Bearer " + supToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Own PHC\",\"username\":\"asha_own\",\"password\":\"Str0ngPass!\"}"))
+                        .content("{\"name\":\"Own PHC\",\"username\":\"asha_own\",\"password\":\"Str0ngPass!x\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.phcId").value("PHC_01"));
 
@@ -299,7 +309,7 @@ class RegistrationSecurityTests {
         mvc.perform(post("/auth/register")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Any PHC\",\"username\":\"asha_any\",\"password\":\"Str0ngPass!\",\"phcId\":\"PHC_02\"}"))
+                        .content("{\"name\":\"Any PHC\",\"username\":\"asha_any\",\"password\":\"Str0ngPass!x\",\"phcId\":\"PHC_02\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.phcId").value("PHC_02"));
     }
@@ -309,21 +319,24 @@ class RegistrationSecurityTests {
         UserRepository repo = mock(UserRepository.class);
         PHCRepository phcs = mock(PHCRepository.class);
         BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
-        AuthService service = new AuthService(repo, encoder, new JwtService(), phcs);
+        AuthService service = new AuthService(repo, encoder, new JwtService(), phcs,
+                new LoginAttemptLimiter(1000, java.time.Duration.ofMinutes(15),
+                        java.time.Clock.systemUTC()));
 
         when(repo.existsByUsername("fw_dto")).thenReturn(false);
+        when(repo.existsByUsernameIgnoreCase("fw_dto")).thenReturn(false);
         when(phcs.existsByCode("PHC_01")).thenReturn(true);
         when(repo.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        RegisterRequest req = new RegisterRequest("DTO Worker", "  fw_dto  ", "Str0ngPass!", "PHC_01", "9999900000");
+        RegisterRequest req = new RegisterRequest("DTO Worker", "  fw_dto  ", "Str0ngPass!x", "PHC_01", "9999900000");
         User saved = service.register(req);
 
         assertEquals("fw_dto", saved.getUsername());
         assertEquals("ASHA", saved.getRole());
         assertEquals("active", saved.getStatus());
         assertEquals("9999900000", saved.getPhone());
-        assertTrue(encoder.matches("Str0ngPass!", saved.getPassword()));
-        assertThrows(IllegalArgumentException.class, () -> service.register(new RegisterRequest(" ", "u", "Str0ngPass!", null, null)));
+        assertTrue(encoder.matches("Str0ngPass!x", saved.getPassword()));
+        assertThrows(IllegalArgumentException.class, () -> service.register(new RegisterRequest(" ", "u", "Str0ngPass!x", null, null)));
         assertThrows(IllegalArgumentException.class, () -> service.register(new RegisterRequest("Name", "u", "short", null, null)));
     }
 }

@@ -115,6 +115,14 @@ services:
       SERVER_PORT: "8082"
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:?INITIAL_ADMIN_PASSWORD is required to bootstrap the initial admin (see DEPLOYMENT.md)}
       ALLOW_PUBLIC_REGISTRATION: "false"
+      # Phase 3.23 login throttling. Trusting X-Real-IP is safe ONLY in this
+      # topology: auth-service has no published port and is reachable solely
+      # via Caddy -> api-gateway, and Caddy overwrites X-Real-IP with the
+      # real client address. Never set this where clients can reach
+      # auth-service directly.
+      LOGIN_TRUST_PROXY_HEADERS: "true"
+      LOGIN_MAX_FAILED_ATTEMPTS: ${LOGIN_MAX_FAILED_ATTEMPTS:-5}
+      LOGIN_LOCKOUT_SECONDS: ${LOGIN_LOCKOUT_SECONDS:-900}
     expose:
       - "8082"
     volumes: *wallet-volume

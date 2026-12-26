@@ -36,6 +36,7 @@ public class JwtService {
                 .claim("userId", user.getId())
                 .claim("role", user.getRole())
                 .claim("phcId", user.getPhcId())
+                .claim("mustChangePassword", user.isMustChangePassword())
                 .issuedAt(new Date(System.currentTimeMillis()))
                 .expiration(new Date(System.currentTimeMillis() + jwtExpiration))
                 .signWith(getSigningKey())
@@ -63,6 +64,13 @@ public class JwtService {
 
     public String extractPhcId(String token) {
         return extractClaim(token, claims -> claims.get("phcId", String.class));
+    }
+
+    // Phase 3.23: tokens issued before this claim existed read as false and
+    // simply expire (default 1 h); every new login carries the real flag.
+    public boolean extractMustChangePassword(String token) {
+        return Boolean.TRUE.equals(
+                extractClaim(token, claims -> claims.get("mustChangePassword", Boolean.class)));
     }
 
     public boolean validateToken(String token) {

@@ -22,8 +22,8 @@ export default function ASHAProfile() {
       setPasswordError('Please enter your current password.');
       return;
     }
-    if (newPassword.length < 6) {
-      setPasswordError('New password must be at least 6 characters long.');
+    if (newPassword.length < 12) {
+      setPasswordError('New password must be at least 12 characters long.');
       return;
     }
     if (newPassword !== confirmPassword) {

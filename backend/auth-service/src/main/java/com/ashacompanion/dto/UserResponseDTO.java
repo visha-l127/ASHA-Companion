@@ -8,6 +8,7 @@ public class UserResponseDTO {
     private String username;
     private String role;
     private String phcId;
+    private boolean mustChangePassword;
 
     public UserResponseDTO() {
     }
@@ -27,6 +28,7 @@ public class UserResponseDTO {
             this.username = user.getUsername();
             this.role = user.getRole();
             this.phcId = user.getPhcId();
+            this.mustChangePassword = user.isMustChangePassword();
         }
     }
 
@@ -68,5 +70,13 @@ public class UserResponseDTO {
 
     public void setPhcId(String phcId) {
         this.phcId = phcId;
+    }
+
+    public boolean isMustChangePassword() {
+        return mustChangePassword;
+    }
+
+    public void setMustChangePassword(boolean mustChangePassword) {
+        this.mustChangePassword = mustChangePassword;
     }
 }

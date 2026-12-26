@@ -367,13 +367,103 @@ operate; only switch for a concrete reason.
 
 ## 11. Known remaining gaps (not solved by this phase)
 
-- Login rate limiting is not implemented (stock Caddy has no rate-limit
-  directive without a plugin build); `ALLOW_PUBLIC_REGISTRATION=false`
-  and strong passwords are the current mitigations.
+- Login throttling is implemented in auth-service (Phase 3.23, section 12)
+  but is in-memory and per-instance; it is not a substitute for edge rate
+  limiting if the deployment ever grows beyond one small VM.
 - No CI/CD, no image registry, no monitoring/alerting beyond healthchecks
   and logs; deploys are manual per this runbook.
 - Schema migrations (Flyway/Liquibase) deferred until a baseline can be
   generated from the real Autonomous DB schema and verified.
-- Deactivated-user re-check in clinical/pharmacy/ai, `mustChangePassword`
-  enforcement, and password-policy consistency remain open items from the
-  Phase 3.18 audit.
+- Deactivated-user re-check in clinical/pharmacy/ai remains an open item
+  from the Phase 3.18 audit (role/status still ride in the JWT until it
+  expires, default 1 h). `mustChangePassword` enforcement and
+  password-policy consistency were closed in Phase 3.23 (section 12).
+
+## 12. Phase 3.23 auth hardening: what changed for the operator
+
+Simple explanation first. Four login-safety improvements and a checking
+script:
+
+1. **Too many wrong passwords now pauses that login.** After 5 wrong tries
+   in a row for the same username from the same internet address, further
+   tries are refused for 15 minutes - even with the right password - and
+   the error message stays the same vague "Invalid username or password",
+   so attackers learn nothing. One successful login resets the count.
+2. **New passwords must be at least 12 characters** everywhere (registering,
+   admin/supervisor creating or resetting an account, and changing your own
+   password), matching the initial-admin rule that already existed.
+   Passwords people already have keep working until they next change them.
+   The temporary passwords the web app generates are now 14 characters so
+   they still pass. Demo-mode sample passwords are unchanged and still work
+   in demo mode only; they are synthetic and must never be real passwords.
+3. **Temporary passwords really are temporary now.** The initial admin and
+   every account an admin/supervisor creates or resets must set a new
+   password at first login. Until they do, the backend itself (every
+   service, not just the web page) refuses everything except reading their
+   own profile and changing the password. Changing it returns a fresh
+   login token automatically in the web app.
+4. **Usernames ignore capital letters.** New accounts are stored in
+   lowercase, so `Asha.One` and `asha.one` can never be two accounts, and
+   logging in works with any capitalisation.
+5. **`scripts/smoke_test.py`** checks a deployment end-to-end (health,
+   admin login/profile, pharmacist refused clinical data, supervisor sees
+   only their own PHC) using credentials from environment variables. It is
+   read-only and creates nothing.
+
+Technical notes and operator actions:
+
+- **Schema:** Phase 3.23 adds one nullable column, `users.must_change_password`
+  (all five domain services map it identically; existing rows read as
+  false). On a database that already exists, add the column BEFORE starting
+  the full stack on `validate`, using the same one-service procedure as
+  section 6: `JPA_DDL_AUTO=update docker compose up -d --no-deps auth-service`,
+  wait for healthy, stop it, then start the stack normally. On a fresh
+  empty schema the section 6 provisioning already creates it. Do not leave
+  `update` in `.env`. (The exact Oracle column type is whatever Hibernate
+  generates for a Boolean on your ADB version; let the provisioning run
+  create it rather than hand-writing DDL.)
+- **Existing mixed-case usernames** keep working (login falls back to a
+  case-insensitive match), but before deploying, check none differ only by
+  capitalisation - such duplicates would make that fallback ambiguous.
+  Read-only check in SQL Worksheet:
+  `SELECT LOWER(username), COUNT(*) FROM users GROUP BY LOWER(username) HAVING COUNT(*) > 1;`
+  Expect zero rows; if any appear, rename the duplicates first (operator
+  decision, synthetic data only on this deployment).
+- **Rate-limit settings** (auth-service only): `LOGIN_MAX_FAILED_ATTEMPTS`
+  (default 5) and `LOGIN_LOCKOUT_SECONDS` (default 900), passable through
+  the root `.env`. State is in-memory in the single auth-service container:
+  it resets on restart and would need a shared store if auth-service were
+  ever scaled out. A locked-out legitimate user simply waits out the
+  window; there is no admin unlock.
+- **Client IP and proxy headers:** compose sets
+  `LOGIN_TRUST_PROXY_HEADERS=true` for auth-service because in this
+  topology auth-service has no published port and is reachable only via
+  Caddy -> api-gateway, and Caddy overwrites `X-Real-IP` with the real
+  client address, so clients cannot spoof it. `X-Forwarded-For` is never
+  trusted. In any other topology (local dev, direct port access) keep it
+  `false`; the limiter then keys on the TCP peer address, which behind a
+  proxy means per-username throttling only. Whether the gateway forwards
+  `X-Real-IP` unchanged to auth-service is verified by the smoke test
+  only indirectly - confirm in auth-service logs/behaviour on first
+  deployment; the safe fallback is per-username throttling, never a bypass.
+- **Tokens issued before this phase** carry no `mustChangePassword` claim
+  and are treated as not-flagged until they expire (default 1 h). Accounts
+  created/reset after deployment are flagged immediately.
+- **Smoke test:** after section 7 verification and after changing the
+  initial admin password in the web app, run from any machine with
+  Python 3 (standard library only), with values in the environment, never
+  in the file or in chat:
+
+  ```bash
+  ASHA_BASE_URL=https://<api-domain> \
+  ASHA_ADMIN_USERNAME=admin \
+  ASHA_ADMIN_PASSWORD='<current admin password>' \
+  python3 scripts/smoke_test.py
+  ```
+
+  Optionally add `ASHA_SMOKE_PHARMACIST_USERNAME/PASSWORD` and
+  `ASHA_SMOKE_SUPERVISOR_USERNAME/PASSWORD` (synthetic accounts) to enable
+  the RBAC/PHC-scope checks; without them those checks report SKIP. The
+  script never prints passwords or tokens and writes nothing, so there is
+  no cleanup. Note repeated wrong-password smoke runs count toward the
+  login lockout like any other attempt.

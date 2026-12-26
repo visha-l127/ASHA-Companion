@@ -574,6 +574,7 @@ export async function handleMockRequest(endpoint, options = {}) {
         username: user.username,
         role: user.role,
         phcId: user.phcId,
+        mustChangePassword: !!user.mustChangePassword,
       },
     };
   }
@@ -582,7 +583,7 @@ export async function handleMockRequest(endpoint, options = {}) {
     const newUser = {
       id: store.getId(),
       name: body.name || 'New Volunteer',
-      username: body.username,
+      username: (body.username || '').trim().toLowerCase(),
       role: body.role || 'ASHA',
       phcId: body.phcId || 'PHC-101',
       password: body.password || 'Asha@123',

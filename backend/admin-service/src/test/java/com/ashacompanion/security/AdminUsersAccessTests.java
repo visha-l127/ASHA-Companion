@@ -27,6 +27,8 @@ import java.util.Optional;
 
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -129,6 +131,55 @@ class AdminUsersAccessTests {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/users/asha").header("Authorization", "Bearer " + token))
                 .andExpect(status().isForbidden());
+    }
+
+    // Phase 3.23: admin-created accounts store a lowercase username and are
+    // flagged mustChangePassword (temporary password), and passwords under
+    // 12 characters are rejected.
+    @Test
+    void adminCreatedSupervisorIsLowercaseAndMustChangePassword() throws Exception {
+        MockMvc mvc = buildMockMvc();
+        String token = tokenFor("admin_one", "ADMIN", null);
+        PHCRepository phcRepository = context.getBean(PHCRepository.class);
+        when(phcRepository.existsByCode("PHC_A")).thenReturn(true);
+        when(userRepository.findByUsername("sup.new")).thenReturn(Optional.empty());
+        when(userRepository.findByUsernameIgnoreCase("sup.new")).thenReturn(Optional.empty());
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            u.setId(77L);
+            return u;
+        });
+
+        mvc.perform(post("/users")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"New Sup\",\"username\":\"Sup.New\","
+                                + "\"password\":\"TempPassw0rd!x\",\"role\":\"PHC_SUPERVISOR\","
+                                + "\"phcId\":\"PHC_A\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.username").value("sup.new"))
+                .andExpect(jsonPath("$.mustChangePassword").value(true));
+
+        org.mockito.ArgumentCaptor<User> captor = org.mockito.ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(captor.capture());
+        org.junit.jupiter.api.Assertions.assertEquals("sup.new", captor.getValue().getUsername());
+        org.junit.jupiter.api.Assertions.assertTrue(captor.getValue().isMustChangePassword());
+    }
+
+    @Test
+    void adminCreateRejectsPasswordUnder12Characters() throws Exception {
+        MockMvc mvc = buildMockMvc();
+        String token = tokenFor("admin_one", "ADMIN", null);
+
+        mvc.perform(post("/users")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"New Sup\",\"username\":\"sup_short\","
+                                + "\"password\":\"Short1!pass\",\"role\":\"PHC_SUPERVISOR\","
+                                + "\"phcId\":\"PHC_A\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(userRepository, never()).save(any(User.class));
     }
 
     @Test

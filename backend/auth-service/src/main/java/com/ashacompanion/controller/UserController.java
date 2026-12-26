@@ -70,6 +70,10 @@ public class UserController {
         // Standardize role string uppercase
         request.setRole(requestedRole);
 
+        // Phase 3.23: usernames are stored lowercase so "Asha.One" and
+        // "asha.one" can never become two different accounts.
+        request.setUsername(normalizeUsername(request.getUsername()));
+
         // Validate PHC if specified
         if (request.getPhcId() != null && !request.getPhcId().trim().isEmpty()) {
             if (!phcRepository.existsByCode(request.getPhcId())) {
@@ -77,7 +81,8 @@ public class UserController {
             }
         }
 
-        Optional<User> existingUserOpt = userRepository.findByUsername(request.getUsername());
+        Optional<User> existingUserOpt = userRepository.findByUsername(request.getUsername())
+                .or(() -> userRepository.findByUsernameIgnoreCase(request.getUsername()));
         User user;
         HttpStatus status;
 
@@ -90,6 +95,9 @@ public class UserController {
                 // Re-provisioning / password update for existing user in same PHC
                 existingUser.setName(request.getName());
                 existingUser.setPassword(passwordEncoder.encode(request.getPassword()));
+                // Admin/supervisor-issued temporary password: force a change
+                // at next login (enforced server-side, Phase 3.23).
+                existingUser.setMustChangePassword(true);
                 if (request.getPhcId() != null && !request.getPhcId().trim().isEmpty()) {
                     existingUser.setPhcId(request.getPhcId());
                 }
@@ -105,6 +113,7 @@ public class UserController {
             user.setRole(request.getRole());
             user.setPhcId(request.getPhcId());
             user.setPassword(passwordEncoder.encode(request.getPassword()));
+            user.setMustChangePassword(true);
             user = userRepository.save(user);
             status = HttpStatus.CREATED;
         }
@@ -242,5 +251,9 @@ public class UserController {
         User user = userRepository.findByUsername(auth.getName())
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with username: " + auth.getName()));
         return ResponseEntity.ok(new UserResponseDTO(user));
+    }
+
+    private static String normalizeUsername(String username) {
+        return username == null ? "" : username.trim().toLowerCase(java.util.Locale.ROOT);
     }
 }

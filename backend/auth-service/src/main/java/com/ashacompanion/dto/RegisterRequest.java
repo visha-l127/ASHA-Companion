@@ -16,7 +16,7 @@ public class RegisterRequest {
     private String username;
 
     @NotBlank(message = "Password is required")
-    @Size(min = 6, max = 72, message = "Password must be between 6 and 72 characters long")
+    @Size(min = 12, max = 72, message = "Password must be between 12 and 72 characters long")
     private String password;
 
     @Size(max = 255, message = "PHC ID must not exceed 255 characters")
