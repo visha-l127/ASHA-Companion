@@ -36,6 +36,15 @@ public class User {
     @Column(name = "phc_id")
     private String phcId;
 
+    @Column(name = "status")
+    private String status = "active";
+
+    @Column(name = "phone")
+    private String phone;
+
+    @Column(name = "location")
+    private String location;
+
     public User() {
     }
 
@@ -45,6 +54,7 @@ public class User {
         this.password = password;
         this.role = role;
         this.phcId = phcId;
+        this.status = "active";
     }
 
     public Long getId() {
@@ -93,5 +103,29 @@ public class User {
 
     public void setPhcId(String phcId) {
         this.phcId = phcId;
+    }
+
+    public String getStatus() {
+        return status != null ? status : "active";
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public String getPhone() {
+        return phone;
+    }
+
+    public void setPhone(String phone) {
+        this.phone = phone;
+    }
+
+    public String getLocation() {
+        return location;
+    }
+
+    public void setLocation(String location) {
+        this.location = location;
     }
 }

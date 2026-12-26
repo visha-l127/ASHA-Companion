@@ -35,6 +35,8 @@ public class NutritionRecord {
 
     private LocalDateTime updatedAt;
 
+    private Integer active = 1;
+
     public NutritionRecord() {
     }
 
@@ -165,5 +167,21 @@ public class NutritionRecord {
 
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public boolean isActive() {
+        return active != null && active == 1;
+    }
+
+    public void setActive(boolean active) {
+        this.active = active ? 1 : 0;
+    }
+
+    public Integer getActive() {
+        return active;
+    }
+
+    public void setActive(Integer active) {
+        this.active = active;
     }
 }

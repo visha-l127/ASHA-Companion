@@ -24,6 +24,40 @@ This run guide provides step-by-step instructions to run and present the **ASHA 
 
 ---
 
+## 2A. Schema provisioning (`JPA_DDL_AUTO`) — read before first run
+
+All five domain services (auth `8082`, admin `8083`, clinical `8084`, pharmacy
+`8085`, ai `8086`) share one Oracle schema and some tables (`users` in all
+five, `phcs` in auth and admin). The shipped default is therefore
+`spring.jpa.hibernate.ddl-auto=${JPA_DDL_AUTO:validate}` in every service:
+normal local, demo, and production runs never alter the schema at startup, and
+a service fails fast if a table or column it maps is missing. Never start
+several services together with `JPA_DDL_AUTO=update` — concurrent DDL on the
+shared tables can race.
+
+- **Existing, complete schema (the usual local/demo case):** keep
+  `JPA_DDL_AUTO=validate` in `backend/.env` (or leave it unset) and start the
+  stack as in section 3. No provisioning run is needed.
+- **Empty schema (first provisioning) or a deliberate schema change:** with all
+  other domain services stopped, run each service **alone, once**, with
+  `JPA_DDL_AUTO=update`, in this order: auth, admin, clinical, pharmacy, ai.
+  For example, in PowerShell: `$env:JPA_DDL_AUTO="update"; .\mvnw.cmd spring-boot:run`
+  inside that service's directory. Each run creates only that service's
+  tables/sequences (auth also seeds the initial admin from
+  `INITIAL_ADMIN_PASSWORD`; keep `SEED_MOCK_DATA=false`). Wait until it has
+  started successfully, stop it (`Ctrl+C`), and only then do the next service.
+  Afterwards set `JPA_DDL_AUTO=validate` again before starting the full stack.
+- If a service then fails validation naming a missing table/column, the schema
+  is incomplete for that service: repeat the single-service `update` run for
+  that service alone (others stopped), then return to `validate`. Do not "fix"
+  it by leaving `update` on for the whole stack.
+- Versioned migrations (Flyway/Liquibase) remain the long-term goal, but are
+  deliberately not introduced yet: hand-written DDL for every table cannot be
+  verified without a live Oracle instance, and a wrong baseline would be worse
+  than this controlled, one-service-at-a-time procedure.
+
+---
+
 ## 3. Step-by-Step Startup Sequence in VS Code
 
 Open VS Code and launch **3 separate integrated terminal panels** (`Ctrl + Shift + \`` or `Terminal -> New Terminal`).

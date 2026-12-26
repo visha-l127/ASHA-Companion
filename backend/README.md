@@ -51,7 +51,7 @@ ASHA Companion is a Spring Boot microservices backend designed for community hea
 - **Java Version**: OpenJDK 17
 - **Framework**: Spring Boot 4.1.0 / Spring Cloud 2025.1.2
 - **Database**: Oracle Database (Autonomous Database Always Free is the deployment target; `ojdbc11`, Hibernate `OracleDialect`, legacy 11g XE dialect kept only as a local fallback)
-- **Persistence**: Spring Data JPA / Hibernate (`spring.jpa.hibernate.ddl-auto=update`)
+- **Persistence**: Spring Data JPA / Hibernate (`spring.jpa.hibernate.ddl-auto=${JPA_DDL_AUTO:validate}` — `validate` by default; see Schema provisioning below)
 - **Security**: Spring Security (Stateless), BCrypt Password Encoder, JWT (`jjwt 0.12.6`)
 - **Service Discovery**: Netflix Eureka Client & Server
 - **API Routing**: Spring Cloud Gateway Server MVC
@@ -95,6 +95,31 @@ cd "c:\Projects\ASHA Companion\backend\api-gateway"
 .\mvnw.cmd spring-boot:run
 ```
 Verify `API-GATEWAY` registers with Eureka on port `8081`.
+
+---
+
+### Schema provisioning (first run against an empty Oracle schema)
+
+All five domain services (auth, admin, clinical, pharmacy, ai) share one Oracle
+schema and map some of the same tables (`users` in all five, `phcs` in auth and
+admin), so the default is `JPA_DDL_AUTO=validate`: no service alters the schema
+at startup, and a service fails fast if a table or column it maps is missing.
+Never start several services together with `JPA_DDL_AUTO=update` — concurrent
+DDL on shared tables can race.
+
+- **Existing, complete schema:** keep `JPA_DDL_AUTO=validate` (or unset it) and
+  start the stack normally. No provisioning run is needed.
+- **Empty schema (first provisioning, or a deliberate schema change):** keep
+  every other domain service stopped and run each service **alone, once**, with
+  `JPA_DDL_AUTO=update`, in this order: auth, admin, clinical, pharmacy, ai.
+  Each run creates only that service's tables/sequences (auth also seeds the
+  initial admin from `INITIAL_ADMIN_PASSWORD`; keep `SEED_MOCK_DATA=false`).
+  Stop each service after it has started successfully before starting the next.
+  Then set `JPA_DDL_AUTO=validate` again and start the full stack.
+- This controlled procedure replaces the old always-`update` default until
+  versioned migrations (Flyway/Liquibase) are introduced and verified against a
+  real Oracle instance; hand-written migrations for all tables have deliberately
+  not been added unverified.
 
 ---
 
